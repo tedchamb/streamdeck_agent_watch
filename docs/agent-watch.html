@@ -1,0 +1,227 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Watch — Stream Deck concept</title>
+<style>
+  * { box-sizing: border-box; }
+  :root { font: 16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color: #18211f; background: #eef1ef; }
+  body { margin: 0; }
+  main { width: min(780px, 93%); margin: clamp(20px, 6vh, 64px) auto; }
+  header, .bar, .detail, .actions, .group { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  header, .bar, .detail { justify-content: space-between; }
+  h1 { font-size: clamp(32px,6vw,48px); letter-spacing: -.055em; line-height: 1.1; margin: 6px 0 0; }
+  .kicker { color: #4e605b; font-size: 11px; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+  .tag { padding: 5px 10px; border: 1px solid #b8c7c1; border-radius: 24px; }
+  .bar { margin: 27px 0 18px; }
+  button, label { font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button { background: transparent; border: 0; color: inherit; padding: 8px 12px; border-radius: 8px; }
+  button:focus-visible, input:focus-visible { outline: 3px solid #428cf4; outline-offset: 3px; }
+  .group { padding: 4px; background: #dfe5e1; border-radius: 12px; gap: 0; }
+  .group button[aria-pressed="true"] { background: white; box-shadow: 0 2px 4px #14221e1a; }
+  label { display: flex; align-items: center; gap: 6px; }
+  input { accent-color: #176950; width: 18px; height: 18px; }
+  .stage { display: grid; place-items: center; }
+  .deck { display: grid; width: 100%; grid-template-columns: repeat(4, 1fr); gap: clamp(9px, 2.5vw, 22px); padding: clamp(14px, 3vw, 30px);
+    background: linear-gradient(155deg,#35383a,#202223 68%); border-radius: 28px; border: 2px solid #151817;
+    box-shadow: inset 0 1px 1px #ffffff4a, 0 5px #121414, 0 18px 26px -12px #18211f77; }
+  .deck.solo { grid-template-columns: 1fr; width: min(230px, 75%); }
+  .solo .key:not(:first-child), [hidden] { display: none; }
+  .key { container-type: inline-size; display: grid; grid-template-rows: 21% 58% 21%; align-items: center; justify-items: center;
+    position: relative; aspect-ratio: 1; min-width: 0; padding: 10% 6%; border-radius: 16%; color: #f3f7fa; background: #080c11;
+    box-shadow: 0 0 0 3px #0c0e0e, 0 3px 0 3px #090a0a, inset 0 2px 3px #ffffff36, inset 0 -2px 4px #ffffff1a;
+    user-select: none; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+  .key:active { transform: translateY(2px); }
+  .key span { line-height: 1; white-space: nowrap; font-size: 12cqw; font-weight: 760; letter-spacing: .025em; text-transform: uppercase; }
+  .key strong { display: grid; place-items: center; width: 100%; font-size: 56cqw; font-weight: 790; line-height: 1; color: var(--ink); }
+  .key small { white-space: nowrap; font-size: 12cqw; font-weight: 650; line-height: 1; color: var(--ink); font-variant-numeric: tabular-nums; text-transform: uppercase; }
+  .key svg { width: 42cqw; height: 42cqw; }
+  .work { --ink: #74d6ff; }
+  .done { --ink: #65ebac; }
+  .offline { --ink: #a1acb7; }
+  .error { --ink: #ff777b; background: #280f13; }
+  .wait { --ink: #ffcb54; background: #261a06; }
+  .wait::after { position: absolute; content: ""; inset: 2%; border: clamp(3px, .6vw, 6px) solid var(--ink); border-radius: 15%; }
+  .motion .pulse::after { animation: beacon 1.5s ease-in-out infinite; }
+  @keyframes beacon { 0%,100% { opacity: 1; box-shadow: inset 0 0 13px #ffbd3350; } 50% { opacity: .17; } }
+  .muted::after { border-style: dashed; opacity: .5; }
+  .hint { color: #4e605b; font-size: 14px; text-align: center; margin: 25px auto 23px; }
+  .detail { background: white; padding: 18px 22px; border-radius: 16px; border: 1px solid #d8deda; }
+  h2 { margin: 3px 0 0; font-size: 20px; letter-spacing: -.025em; }
+  #reason { color: #4e605b; font-size: 14px; }
+  .actions button { border: 1px solid #cad6d1; }
+  .actions #resolve { background: #1d483b; border-color: #1d483b; color: white; }
+  .scenes { margin-top: 26px; }
+  #presets { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 9px; }
+  #presets button { border: 1px solid #bdc9c4; border-radius: 18px; padding: 6px 13px; font-size: 13px; }
+  #presets button[aria-pressed="true"] { background: #22342f; border-color: #22342f; color: white; }
+  .note { margin-top: 24px; color: #52645f; font-size: 13px; }
+  @media (max-width: 545px) { .deck { grid-template-columns: repeat(2, 1fr); max-width: 350px; gap: 16px; padding: 20px; } .detail { padding: 15px; } .tag { display:none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div><div class="kicker">Stream Deck / Design study</div><h1>Agent Watch</h1></div>
+    <span class="tag kicker">Simulated sessions</span>
+  </header>
+  <div class="bar">
+    <div class="group" id="layout" aria-label="Key layout">
+      <button id="four" aria-pressed="true">Four keys</button>
+      <button id="one" aria-pressed="false">One key</button>
+    </div>
+    <label><input id="pulse" type="checkbox"> Pulse waiting keys</label>
+  </div>
+  <div class="stage"><div class="deck" id="deck"></div></div>
+  <p class="hint">Tap a key to preview focus. Tap again to cycle. Hold to snooze for 5 minutes.</p>
+  <section class="detail">
+    <div><div class="kicker">Focus preview</div><h2 id="project"></h2><div id="reason"></div></div>
+    <div class="actions"><button id="snooze">Snooze</button><button id="resolve">Simulate reply</button></div>
+  </section>
+  <div class="scenes"><div class="kicker">Try a scenario</div><div id="presets"></div></div>
+  <p class="note">? = question &nbsp;·&nbsp; Padlock = approval &nbsp;·&nbsp; Dashed border = snoozed. Only the border pulses. The timer shows how long the request has been waiting. No live connections, approvals or account data.</p>
+</main>
+<script>
+  const $ = id => document.getElementById(id);
+  const providers = ["Copilot", "Claude", "Codex"];
+  const samples = [["Copilot","Tools"], ["Copilot","Docs"], ["Claude","Web"], ["Codex","API"]];
+  const scenarios = {
+    "Working": ["work","work","work","work"],
+    "Question": ["work","work","ask","work"],
+    "Two waiting": ["work","work","ask","lock"],
+    "Finished": ["done","done","done","done"],
+    "Idle": ["idle","idle","idle","idle"],
+    "Failed": ["work","work","error","done"],
+    "Lost signal": ["work","work","done","offline"]
+  };
+  const lock = '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M13 22V14a11 11 0 0 1 22 0v8" fill="none" stroke="currentColor" stroke-width="5"/><rect x="6" y="19" width="36" height="26" rx="6" fill="currentColor"/><path d="M24 29v7" stroke="#261a06" stroke-width="5" stroke-linecap="round"/></svg>';
+  const waits = s => s.state === "ask" || s.state === "lock";
+  const muted = s => s.snooze > Date.now();
+  const age = s => {
+    const secs = Math.floor((Date.now() - s.start) / 1000);
+    if (secs >= 3600) return `${Math.floor(secs/3600)}h ${Math.floor(secs/60)%60}m`;
+    return `${Math.floor(secs/60)}:${String(secs%60).padStart(2,"0")}`;
+  };
+  let sessions, selected, lastKey, solo = false;
+  const keys = ["All", ...providers].map(name => {
+    const el = document.createElement("button");
+    el.innerHTML = "<span></span><strong></strong><small></small>";
+    $("deck").append(el);
+    let timer, held = false;
+    el.onpointerdown = event => {
+      if (event.button !== 0) return;
+      el.setPointerCapture(event.pointerId);
+      held = false;
+      timer = setTimeout(() => {
+        held = true;
+        const pending = queue(name).filter(waits);
+        const request = pending.includes(selected) ? selected : pending[0];
+        if (request) { selected = request; snooze(); }
+      }, 700);
+    };
+    el.onpointercancel = el.onpointerup = () => clearTimeout(timer);
+    el.oncontextmenu = event => event.preventDefault();
+    el.onclick = event => {
+      if (held && event.detail) { held = false; return; }
+      const list = queue(name);
+      const pending = list.filter(waits);
+      const choices = pending.length ? pending : list;
+      selected = choices[lastKey === name ? (choices.indexOf(selected)+1)%choices.length : 0];
+      lastKey = name;
+      render();
+    };
+    return {name, el};
+  });
+  function queue(name) {
+    const rank = s => waits(s) ? Number(muted(s)) : ["error","work","offline","done","idle"].indexOf(s.state) + 2;
+    return sessions.filter(s => name === "All" || s.provider === name).sort((a,b) => rank(a)-rank(b) || a.start-b.start);
+  }
+  function paint(key, style, label, glyph, caption, description) {
+    const el = key.el;
+    el.className = `key ${style}`;
+    el.children[0].textContent = label;
+    if (el.children[1].innerHTML !== glyph) el.children[1].innerHTML = glyph;
+    el.children[2].textContent = caption;
+    el.setAttribute("aria-label", description || `${label} ${glyph} ${caption}`);
+  }
+  function render() {
+    $("deck").className = `deck${solo ? " solo" : ""}${$("pulse").checked ? " motion" : ""}`;
+    for (const key of keys) {
+      const list = queue(key.name);
+      const pending = list.filter(waits);
+      const working = list.filter(s=>s.state==="work").length;
+      const all = key.name === "All";
+      const top = list[0];
+      const label = all ? "Agents" : key.name;
+      if (pending.length && all && !solo) {
+        paint(key, "wait" + (muted(top) ? " muted" : ""), "Needs you", String(pending.length), `${working} working`);
+      } else if (pending.length) {
+        const s = pending.includes(selected) ? selected : top;
+        const name = s.provider + (pending.length > 1 ? ` +${pending.length-1}` : "");
+        paint(key, muted(s) ? "wait muted" : "wait pulse", name, s.state==="ask" ? "?" : lock, `${s.project} ${age(s)}`,
+          `${name}, ${s.project}, ${s.state==="ask"?"question":"approval"}, waiting ${age(s)}`);
+      } else if (top.state === "error") {
+        paint(key, "error", all ? top.provider : label, "×", "Failed");
+      } else if (working) {
+        const offline = list.filter(s=>s.state==="offline").length;
+        paint(key, "work", offline ? "Working" : label, String(working), offline ? `${offline} offline` : "Working");
+      } else if (top.state === "offline") {
+        paint(key, "offline", label, "–", "Offline");
+      } else if (top.state === "idle") {
+        paint(key, "offline", label, "○", "Idle");
+      } else {
+        paint(key, "done", label, "✓", "Done");
+      }
+    }
+    const status = {ask:"Waiting for an answer",lock:"Waiting for approval",work:"Working",done:"Turn finished",idle:"No active turn",error:"Turn failed",offline:"Status unavailable"};
+    $("project").textContent = `${selected.provider} / ${selected.project}`;
+    $("reason").textContent = status[selected.state] + (waits(selected) ? ` · ${age(selected)}` : "") + (muted(selected) ? " · Snoozed" : "");
+    $("snooze").hidden = $("resolve").hidden = !waits(selected);
+    $("snooze").textContent = muted(selected) ? "Unmute" : "Snooze 5m";
+  }
+  function snooze() {
+    selected.snooze = muted(selected) ? 0 : Date.now() + 300000;
+    if (solo && muted(selected)) {
+      selected = queue("All").find(s=>waits(s) && !muted(s)) || selected;
+      lastKey = null;
+    }
+    render();
+  }
+  function scenario(name) {
+    sessions = samples.map(([provider,project], i) => ({provider,project, state:scenarios[name][i],start:Date.now()-[180,138,134,37][i]*1000,snooze:0}));
+    selected = queue("All")[0];
+    lastKey = null;
+    for (const button of $("presets").children) button.setAttribute("aria-pressed",button.textContent===name);
+    render();
+  }
+  for (const name of Object.keys(scenarios)) {
+    const button = document.createElement("button");
+    button.textContent = name;
+    button.onclick = () => scenario(name);
+    $("presets").append(button);
+  }
+  $("one").onclick = $("four").onclick = e => {
+    solo = e.currentTarget.id === "one";
+    $("one").setAttribute("aria-pressed",solo);
+    $("four").setAttribute("aria-pressed",!solo);
+    if (solo) selected = queue("All")[0];
+    lastKey = null;
+    render();
+  };
+  $("pulse").checked = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  $("pulse").onchange = render;
+  $("snooze").onclick = snooze;
+  $("resolve").onclick = () => {
+    selected.state = "work";
+    selected.snooze = 0;
+    selected = queue("All")[0];
+    lastKey = null;
+    for (const b of $("presets").children) b.setAttribute("aria-pressed",false);
+    render();
+  };
+  scenario("Two waiting");
+  setInterval(render, 1000);
+</script>
+</body>
+</html>
