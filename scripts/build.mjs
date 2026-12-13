@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
 import { renderKey } from "../src/key.ts";
 
@@ -21,6 +21,7 @@ await build({
   platform: "browser", target: "es2022",
 });
 
+copyFileSync("LICENSE", `${bin}/LICENSE.txt`);
 const packages = new Set();
 for (const input of Object.keys(metafile.inputs)) {
   const name = input.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];

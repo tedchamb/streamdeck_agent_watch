@@ -68,3 +68,7 @@ happens when work resumes.
 The mockup runs offline with simulated sessions. Focus, cycling, snooze,
 Codex support and separate 5-hour and weekly usage keys are still planned in
 the [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1).
+
+## License
+
+[MIT](LICENSE)
