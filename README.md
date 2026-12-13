@@ -13,13 +13,13 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
    [Verify build](https://github.com/tedchamb/streamdeck_agent_watch/actions/workflows/verify-build.yml)
    run, or build it below.
 2. Double-click the installer and confirm installation in Stream Deck.
-3. Drag **Agent Watch > Needs You** onto a key. In the key settings, enable
+3. Drag **Agent Watch > Agent Status** onto a key. In the key settings, enable
    **VS Code Copilot**, **Claude Code**, or both. Add another copy to watch
    providers separately. The settings also show the installed version.
 4. For quota readings, add **Agent Watch > Usage** twice and follow
    [Claude usage setup](#claude-usage-setup) below.
 
-## Needs You
+## Agent Status
 
 An amber border marks the oldest unsnoozed wait. **?** means a question,
 a **padlock** means approval, and **NEEDS YOU** means the tool didn't specify

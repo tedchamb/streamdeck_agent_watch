@@ -26,7 +26,7 @@
   "Actions": [
     {
       "UUID": "com.tedchamb.agent-watch.needs-you",
-      "Name": "Needs You",
+      "Name": "Agent Status",
       "Tooltip": "Tap to focus a waiting agent's app, tap again to cycle, or hold to snooze that request for five minutes.",
       "Icon": "imgs/attention",
       "Controllers": [
