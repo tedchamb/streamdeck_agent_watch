@@ -3,10 +3,12 @@ import { readFile } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import streamDeck, {
-  SingletonAction, type DidReceiveSettingsEvent, type KeyAction, type WillAppearEvent, type WillDisappearEvent,
+  SingletonAction, type DidReceiveSettingsEvent, type KeyAction, type KeyDownEvent, type KeyUpEvent,
+  type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
-import { renderKey, renderUsageKey } from "./key.ts";
-import { providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
+import { AttentionControls } from "./controls.ts";
+import { renderUsageKey } from "./key.ts";
+import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
 import { parseUsage, usageDefaults, usageError, usageFile, type UsageData, type UsageSettings, type UsageSnapshot } from "./usage.ts";
 
 const commands = {
@@ -21,7 +23,12 @@ const path = [
 ].join(":");
 
 type ActionSettings = Settings | UsageSettings;
-type Display<T extends ActionSettings> = { action: KeyAction<T>; settings: T; image?: string };
+type Display<T extends ActionSettings> = {
+  action: KeyAction<T>;
+  settings: T;
+  image?: string;
+  controls?: AttentionControls;
+};
 type Poll = { next: number; pending?: AbortController };
 const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
@@ -89,7 +96,10 @@ function tick() {
       read(provider, poll, now);
     }
   }
-  for (const display of visible.values()) draw(display, renderKey(display.settings, readings, now));
+  for (const display of visible.values()) {
+    display.controls ??= new AttentionControls(display.settings, readings);
+    draw(display, display.controls.render(now));
+  }
   if (polls.size) timer = setTimeout(tick, 250);
 }
 
@@ -162,6 +172,7 @@ class WatchAction<T extends ActionSettings> extends SingletonAction<T> {
 
   override onWillAppear({ action, payload }: WillAppearEvent<T>) {
     if (action.isKey()) {
+      this.visible.get(action.id)?.controls?.cancel();
       this.visible.set(action.id, { action, settings: payload.settings });
       this.refresh();
     }
@@ -170,18 +181,43 @@ class WatchAction<T extends ActionSettings> extends SingletonAction<T> {
   override onDidReceiveSettings({ action, payload }: DidReceiveSettingsEvent<T>) {
     const display = this.visible.get(action.id);
     if (display) {
+      display.controls?.cancel();
+      delete display.controls;
       display.settings = payload.settings;
       this.refresh();
     }
   }
 
   override onWillDisappear({ action }: WillDisappearEvent<T>) {
+    this.visible.get(action.id)?.controls?.cancel();
     this.visible.delete(action.id);
     this.refresh();
   }
 }
 
-const attention = new WatchAction<Settings>("needs-you", tick);
+class NeedsYou extends WatchAction<Settings> {
+  override onKeyDown({ action }: KeyDownEvent<Settings>) {
+    const display = this.visible.get(action.id);
+    if (!display?.controls) return;
+    display.controls.keyDown(provider => {
+      const target = focusApp(provider, display.settings);
+      const alert = () => {
+        streamDeck.logger.warn(target ? `Could not open ${target.label}` : "Reselect the Claude Code app in key settings");
+        action.showAlert().catch(() => streamDeck.logger.error("Could not display the focus error"));
+      };
+      if (!target) return alert();
+      execFile("/usr/bin/open", ["-b", target.id], { timeout: 5_000 }, error => {
+        if (error) alert();
+      });
+    }, tick);
+  }
+
+  override onKeyUp({ action }: KeyUpEvent<Settings>) {
+    this.visible.get(action.id)?.controls?.keyUp();
+  }
+}
+
+const attention = new NeedsYou("needs-you", tick);
 const usage = new WatchAction<UsageSettings>("usage", tickUsage);
 streamDeck.actions.registerAction(attention);
 streamDeck.actions.registerAction(usage);

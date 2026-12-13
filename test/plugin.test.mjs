@@ -42,8 +42,18 @@ cat "$HOME/${command}.json"
     devices: [{ id: "deck", type: 0, name: "Test", size: { columns: 5, rows: 3 } }],
   };
   const connected = once(server, "connection", { signal });
+  const mockFocus = join(home, "mock-focus.cjs");
+  writeFileSync(mockFocus, `
+    const cp = require("node:child_process");
+    const execFile = cp.execFile;
+    cp.execFile = (file, args, options, done) => {
+      if (file !== "/usr/bin/open") return execFile(file, args, options, done);
+      require("node:fs").appendFileSync(process.env.HOME + "/open.calls", args.join(" ") + "\\n");
+      done(null);
+    };
+  `);
   const plugin = spawn(process.execPath, [
-    manifest.CodePath, "-port", String(server.address().port), "-pluginUUID", "test",
+    "--require", mockFocus, manifest.CodePath, "-port", String(server.address().port), "-pluginUUID", "test",
     "-registerEvent", "registerPlugin", "-info", JSON.stringify(info),
   ], { cwd, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdio: "inherit" });
   t.after(() => {
@@ -113,6 +123,38 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   const before = [calls("code"), calls("claude")];
   await delay(2_300);
   assert.deepEqual([calls("code"), calls("claude")], before);
+});
+
+test("packaged Needs You keys focus only allowed apps, share snooze, and cancel a hidden key's hold", async t => {
+  const { home, calls, update, send, image } = await startPlugin(t, "needs-you");
+  writeFileSync(join(home, "code.json"), JSON.stringify([
+    { provider: "copilot", resource: "private-test-marker", status: 24 },
+  ]));
+  update([{ sessionId: "claude-a", status: "waiting", waitingFor: "input needed" }]);
+  send("willAppear", "all", { copilot: true });
+  await image("all", />COPILOT</);
+  send("didReceiveSettings", "all", { copilot: true, claude: true, claudeApp: "com.mitchellh.ghostty" });
+  await image("all", />COPILOT \+1</);
+  send("keyDown", "all");
+  send("keyUp", "all");
+  await image("all", />COPILOT 1\/2</);
+  send("keyDown", "all");
+  send("keyUp", "all");
+  await image("all", />CLAUDE 2\/2</);
+  assert.deepEqual(calls("open"), ["-b com.microsoft.VSCode", "-b com.mitchellh.ghostty"]);
+
+  send("willAppear", "claude", { claude: true });
+  await image("claude", />\?</);
+  send("keyDown", "all");
+  await image("all", />COPILOT \+1</);
+  await image("claude", /stroke-dasharray/);
+  send("keyUp", "all");
+  send("keyDown", "claude");
+  send("willDisappear", "claude");
+  await delay(850);
+  send("willAppear", "claude", { claude: true });
+  assert.match(await image("claude", />CLAUDE</), /stroke-dasharray/);
+  assert.equal(calls("open").length, 2);
 });
 
 test("packaged status-line helper and independent Usage keys share only the selected account's limits", async t => {

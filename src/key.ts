@@ -1,4 +1,4 @@
-import { providers, summarize, type Readings, type Settings } from "./status.ts";
+import { providers, summarize, type Cursor, type Readings, type Settings } from "./status.ts";
 import { resetIn, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
 
 const amber = "#ffcb54";
@@ -10,9 +10,10 @@ function text(label: string, y: number, size: number) {
   return `<text x="72" y="${y}" font-size="${size}">${label}</text>`;
 }
 
-function key(label: string, symbol: string, caption: string, color: string, opacity?: number) {
+function key(label: string, symbol: string, caption: string, color: string, opacity?: number | "snoozed") {
+  const stroke = opacity === "snoozed" ? 'stroke-dasharray="14 9"' : `stroke-opacity="${opacity?.toFixed(2)}"`;
   const border = opacity === undefined ? "" :
-    `<rect x="5" y="5" width="134" height="134" rx="19" fill="none" stroke="${amber}" stroke-width="7" stroke-opacity="${opacity.toFixed(2)}"/>`;
+    `<rect x="5" y="5" width="134" height="134" rx="19" fill="none" stroke="${amber}" stroke-width="7" ${stroke}/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" font-family="Helvetica" font-weight="bold" text-anchor="middle">
     <rect width="144" height="144" fill="${border ? "#261a06" : "#080c11"}"/>
     ${border}<g fill="#f3f7fa">${text(label, 30, label.length > 10 ? 16 : 18)}</g>
@@ -33,25 +34,35 @@ function borderOpacity(motion: Settings["motion"], now: number) {
   return 0.6 + 0.4 * Math.cos(now * 2 * Math.PI / 1_500);
 }
 
-export function renderKey(settings: Settings, readings: Readings, now: number) {
+export function attentionView(settings: Settings, readings: Readings, now: number, cursor?: Cursor) {
   const selected = providers.filter(provider => settings[provider] === true);
-  if (!selected.length) return key("AGENTS", text("+", 99, 78), "SET UP", blue);
+  const summary = summarize(selected, readings, now, cursor);
   const label = selected.length === 1 ? selected[0]!.toUpperCase() : "AGENTS";
-  const { first, pending, working, offline, checking, failed, finished } = summarize(selected, readings, now);
+  return { ...summary, label, providerCount: selected.length, motion: settings.motion };
+}
+
+export function renderKey(settings: Settings, readings: Readings, now: number) {
+  return renderAttention(attentionView(settings, readings, now), now);
+}
+
+export function renderAttention(view: ReturnType<typeof attentionView>, now: number) {
+  if (!view.providerCount) return key("AGENTS", text("+", 99, 78), "SET UP", blue);
+  const { label, first, pending, position, working, offline, checking, failed, finished } = view;
   const count = working > 99 ? "99+" : String(working);
   if (first) {
-    const more = pending > 1 ? ` +${pending - 1}` : "";
+    const more = position ? ` ${position}` : pending > 1 ? ` +${pending - 1}` : "";
     const symbol = first.reason === "approval" ? lock : first.reason === "question" ? text("?", 103, 88)
       : text("NEEDS", 69, 30) + text("YOU", 100, 30);
     const caption = elapsed(now - first.since) + (working ? `  ${count} RUN` : "");
-    return key(first.provider.toUpperCase() + more, symbol, caption, amber, borderOpacity(settings.motion, now));
+    const border = first.snoozedUntil > now ? "snoozed" : borderOpacity(view.motion, now);
+    return key(first.provider.toUpperCase() + more, symbol, caption, amber, border);
   }
   if (failed) return key(label, text("X", 101, 78), working ? `${count} WORKING` : "FAILED", "#ff777b");
   if (working) return key(offline ? "WORKING" : label, text(count, 103, working > 9 ? 66 : 86),
     offline ? `${offline} OFFLINE` : "WORKING", blue);
   if (checking) return key(label, text("...", 87, 58), "CHECKING", gray);
   if (offline) return key(label, '<path d="M47 72h50" stroke="#a1acb7" stroke-width="8"/>',
-    offline === selected.length ? "OFFLINE" : `${offline} OFFLINE`, gray);
+    offline === view.providerCount ? "OFFLINE" : `${offline} OFFLINE`, gray);
   if (finished) return key(label, '<path d="M39 72l22 22 45-46" stroke="#65ebac" stroke-width="10" fill="none"/>', "DONE", "#65ebac");
   return key(label, '<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>', "IDLE", gray);
 }

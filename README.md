@@ -21,11 +21,28 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
 
 ## Needs You
 
-An amber border marks the oldest observed wait. **?** means a question,
+An amber border marks the oldest unsnoozed wait. **?** means a question,
 a **padlock** means approval, and **NEEDS YOU** means the tool didn't specify
 the reason. `+N` counts other requests. The timer starts when the plugin first
 sees a request; `2 RUN` means two other sessions are working. Choose **Pulse**,
 **Slow blink**, or **Steady** for the border.
+
+- **Tap** to bring the displayed request's app forward. Copilot uses VS Code.
+  For Claude Code, set **Claude app** on each key to Terminal (default),
+  iTerm2, Ghostty, VS Code or Claude. The status commands don't identify a
+  focusable chat or terminal tab, so select the session in the app. Agent Watch
+  never attaches to a session, types a reply or grants permission.
+- **Tap again** to cycle through that key's unsnoozed requests, oldest first.
+  While cycling, `2/3` means the second of three requests. Each key cycles
+  independently. With nothing waiting, a press does nothing.
+- **Hold for 0.7 seconds** to snooze only the displayed request for five
+  minutes across all keys. Other requests still alert. When all are snoozed,
+  the border is steady and dashed. Tap to cycle those waits or hold again to
+  unmute the displayed one. The timer still shows total time waiting.
+
+Snoozes are in memory and apply only to a continuous wait. A reply, resume,
+cancellation, disconnect or change of reason clears the snooze. Hiding the
+last key watching a provider or restarting the plugin also clears its snoozes.
 
 Blue shows the working count. A dim circle means idle, a brief green check
 means a turn finished, a red X means failure, and a gray dash means status is
@@ -159,8 +176,8 @@ browser. Switch between one key and four, try **Two waiting**, then tap a key
 to cycle through requests or hold it to snooze. **Simulate reply** shows what
 happens when work resumes.
 
-The mockup runs offline with simulated sessions. Focus, cycling, snooze,
-Codex support and additional usage sources are still planned in
+The mockup runs offline with simulated sessions. Codex support and additional
+usage sources are still planned in
 the [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1).
 
 ## License
