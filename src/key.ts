@@ -1,4 +1,5 @@
 import { providers, summarize, type Readings, type Settings } from "./status.ts";
+import { resetIn, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
 
 const amber = "#ffcb54";
 const blue = "#74d6ff";
@@ -53,4 +54,22 @@ export function renderKey(settings: Settings, readings: Readings, now: number) {
     offline === selected.length ? "OFFLINE" : `${offline} OFFLINE`, gray);
   if (finished) return key(label, '<path d="M39 72l22 22 45-46" stroke="#65ebac" stroke-width="10" fill="none"/>', "DONE", "#65ebac");
   return key(label, '<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>', "IDLE", gray);
+}
+
+export function renderUsageKey(options: UsageOptions, data: UsageData, now: number) {
+  if (options.provider === "off") return key("USAGE", text("%", 97, 72), "SET UP", blue);
+  const label = options.window === "five_hour" ? "CLAUDE 5H" : "CLAUDE 7D";
+  const reading = usageReading(data, options.window, now);
+  if (typeof reading === "string") {
+    return key(label, text(reading, 87, reading.length > 5 ? 23 : 36), "USAGE", gray);
+  }
+  const used = reading.used_percentage;
+  const value = options.remaining ? 100 - used : used;
+  const color = used >= options.critical ? options.criticalColor : used >= options.warning ? options.warningColor : blue;
+  const percent = value > 0 && value < 1 ? "&lt;1%" : value > 99 && value < 100 ? "&gt;99%" : `${Math.round(value)}%`;
+  const bar = `<rect x="12" y="99" width="120" height="8" rx="4" fill="#303943"/>
+    <rect x="12" y="99" width="${(1.2 * value).toFixed(2)}" height="8" rx="4"/>`;
+  const mode = options.remaining ? "LEFT" : "USED";
+  const reset = reading.resets_at === undefined ? "" : `IN ${resetIn(reading.resets_at * 1_000 - now)}`;
+  return key(label, text(percent, 76, 49) + text(mode, 93, 15) + bar, reset, color);
 }

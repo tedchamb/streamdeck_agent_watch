@@ -1,7 +1,8 @@
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { build } from "esbuild";
-import { renderKey } from "../src/key.ts";
+import { renderKey, renderUsageKey } from "../src/key.ts";
+import { usageDefaults } from "../src/usage.ts";
 
 const plugin = "com.tedchamb.agent-watch.sdPlugin";
 const bin = `${plugin}/bin`;
@@ -13,7 +14,7 @@ for (const dir of [bin, imgs, "dist"]) mkdirSync(dir, { recursive: true });
 
 writeFileSync(`${bin}/package.json`, '{"type":"commonjs"}\n');
 const { metafile } = await build({
-  entryPoints: ["src/plugin.ts"], outfile: `${bin}/plugin.js`, bundle: true,
+  entryPoints: ["src/plugin.ts", "src/claude-usage.ts"], outdir: bin, bundle: true,
   platform: "node", target: "node24", format: "cjs", metafile: true,
 });
 await build({
@@ -31,6 +32,10 @@ const notices = [...packages].sort().map(name => `${name}\n${readFileSync(`node_
 writeFileSync(`${bin}/THIRD-PARTY-NOTICES.txt`, notices.join("\n\n"));
 
 writeFileSync(`${imgs}/setup.svg`, renderKey({}, {}, 0));
+writeFileSync(`${imgs}/usage-setup.svg`, renderUsageKey(usageDefaults, "CHECKING", 0));
+writeFileSync(`${imgs}/usage.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="white" stroke-width="2">
+  <circle cx="5" cy="5" r="3"/><circle cx="15" cy="15" r="3"/><path d="M3 17L17 3"/>
+</svg>`);
 for (const [name, size] of [["attention", 20], ["category", 28]]) {
   writeFileSync(`${imgs}/${name}.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 28 28">
     <path d="M18 4a11 11 0 1 0 6 7M14 9v6" fill="none" stroke="white" stroke-width="2.4" stroke-linecap="round"/>

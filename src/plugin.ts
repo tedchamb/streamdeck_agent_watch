@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
+import { readFile } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import streamDeck, {
   SingletonAction, type DidReceiveSettingsEvent, type KeyAction, type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
-import { renderKey } from "./key.ts";
+import { renderKey, renderUsageKey } from "./key.ts";
 import { providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
+import { parseUsage, usageDefaults, usageError, usageFile, type UsageData, type UsageSettings, type UsageSnapshot } from "./usage.ts";
 
 const commands = {
   copilot: ["code", "agent", "ps", "--json", "--log", "off"],
@@ -18,9 +20,9 @@ const path = [
   "/Applications/Visual Studio Code.app/Contents/Resources/app/bin", "/opt/homebrew/bin", "/usr/local/bin",
 ].join(":");
 
-type Display = { action: KeyAction<Settings>; settings: Settings; image?: string };
+type ActionSettings = Settings | UsageSettings;
+type Display<T extends ActionSettings> = { action: KeyAction<T>; settings: T; image?: string };
 type Poll = { next: number; pending?: AbortController };
-const visible = new Map<string, Display>();
 const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
@@ -60,19 +62,19 @@ function read(provider: Provider, poll: Poll, start: number) {
   });
 }
 
-function draw(display: Display, now: number) {
-  const svg = renderKey(display.settings, readings, now);
+function draw<T extends ActionSettings>(display: Display<T>, svg: string) {
   if (svg === display.image) return;
   display.image = svg;
   display.action.setImage(`data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`).catch(() => {
     delete display.image;
-    streamDeck.logger.error("Could not update the Needs You key");
+    streamDeck.logger.error("Could not update the Agent Watch key");
   });
 }
 
 function tick() {
   clearTimeout(timer);
   const now = Date.now();
+  const visible = attention.visible;
   for (const provider of providers) {
     const poll = polls.get(provider);
     if (![...visible.values()].some(display => display.settings[provider] === true)) {
@@ -87,33 +89,100 @@ function tick() {
       read(provider, poll, now);
     }
   }
-  for (const display of visible.values()) draw(display, now);
+  for (const display of visible.values()) draw(display, renderKey(display.settings, readings, now));
   if (polls.size) timer = setTimeout(tick, 250);
 }
 
-class NeedsYou extends SingletonAction<Settings> {
-  override readonly manifestId = "com.tedchamb.agent-watch.needs-you";
+type UsageSource = { data: UsageData; next: number; delay: number };
+const accounts = new Map<string, UsageSource>();
+let usageTimer: NodeJS.Timeout | undefined;
 
-  override onWillAppear({ action, payload }: WillAppearEvent<Settings>) {
+function readUsage(account: string, source: UsageSource) {
+  source.next = Infinity;
+  readFile(join(homedir(), usageFile(account)), "utf8", (error, contents) => {
+    if (accounts.get(account) !== source) return;
+    let data: UsageSnapshot | undefined;
+    if (!error) {
+      try {
+        data = parseUsage(JSON.parse(contents));
+      } catch (cause) {
+        if (!(cause instanceof SyntaxError)) throw cause;
+      }
+    }
+    if (data) {
+      source.data = data;
+      source.delay = 5_000;
+    } else {
+      if (source.data !== "OFFLINE") streamDeck.logger.warn("Cannot read Claude usage. Check the status-line helper and account alias.");
+      source.data = "OFFLINE";
+    }
+    source.next = Date.now() + source.delay;
+    if (!data) source.delay = Math.min(60_000, source.delay * 2);
+  });
+}
+
+function tickUsage() {
+  clearTimeout(usageTimer);
+  const now = Date.now();
+  const active = new Set<string>();
+  for (const display of usage.visible.values()) {
+    const options = { ...usageDefaults, ...display.settings };
+    const error = usageError(options);
+    if (error || options.provider === "off") {
+      if (error && !display.image) streamDeck.logger.warn(error);
+      draw(display, renderUsageKey(usageDefaults, "CHECKING", now));
+      continue;
+    }
+    const { account } = options;
+    active.add(account);
+    let source = accounts.get(account);
+    if (!source) {
+      source = { data: "CHECKING", next: now, delay: 5_000 };
+      accounts.set(account, source);
+    }
+    if (now >= source.next) readUsage(account, source);
+    draw(display, renderUsageKey(options, source.data, now));
+  }
+  for (const account of accounts.keys()) {
+    if (!active.has(account)) accounts.delete(account);
+  }
+  if (active.size) usageTimer = setTimeout(tickUsage, 1_000);
+}
+
+class WatchAction<T extends ActionSettings> extends SingletonAction<T> {
+  override readonly manifestId: string;
+  readonly visible = new Map<string, Display<T>>();
+  private readonly refresh: () => void;
+
+  constructor(id: string, refresh: () => void) {
+    super();
+    this.manifestId = `com.tedchamb.agent-watch.${id}`;
+    this.refresh = refresh;
+  }
+
+  override onWillAppear({ action, payload }: WillAppearEvent<T>) {
     if (action.isKey()) {
-      visible.set(action.id, { action, settings: payload.settings });
-      tick();
+      this.visible.set(action.id, { action, settings: payload.settings });
+      this.refresh();
     }
   }
 
-  override onDidReceiveSettings({ action, payload }: DidReceiveSettingsEvent<Settings>) {
-    const display = visible.get(action.id);
+  override onDidReceiveSettings({ action, payload }: DidReceiveSettingsEvent<T>) {
+    const display = this.visible.get(action.id);
     if (display) {
       display.settings = payload.settings;
-      tick();
+      this.refresh();
     }
   }
 
-  override onWillDisappear({ action }: WillDisappearEvent<Settings>) {
-    visible.delete(action.id);
-    tick();
+  override onWillDisappear({ action }: WillDisappearEvent<T>) {
+    this.visible.delete(action.id);
+    this.refresh();
   }
 }
 
-streamDeck.actions.registerAction(new NeedsYou());
+const attention = new WatchAction<Settings>("needs-you", tick);
+const usage = new WatchAction<UsageSettings>("usage", tickUsage);
+streamDeck.actions.registerAction(attention);
+streamDeck.actions.registerAction(usage);
 void streamDeck.connect();

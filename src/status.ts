@@ -9,7 +9,7 @@ type Session = { state: Activity; since: number };
 export type Snapshot = { at: number; offline: boolean; sessions: Map<string, Session> };
 export type Readings = Partial<Record<Provider, Snapshot>>;
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 

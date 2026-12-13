@@ -11,14 +11,22 @@
     .label { text-align: right; justify-content: flex-end; color: #c9c9c9; line-height: 26px; }
     label { display: flex; align-items: center; min-height: 26px; gap: 6px; cursor: pointer; }
     input { margin: 0; accent-color: #2784db; }
-    select { min-width: 0; font: inherit; color: inherit; background: #414141; border: 0; border-radius: 4px; padding: 5px; }
-    p, footer { margin: 8px 0 0 82px; color: #bcbcbc; }
+    select, input:not([type="checkbox"]), textarea {
+      box-sizing: border-box; min-width: 0; font: inherit; color: inherit; background: #414141;
+      border: 0; border-radius: 4px; padding: 5px;
+    }
+    .threshold { display: grid; grid-template-columns: 1fr auto 40px; gap: 6px; align-items: center; }
+    input[type="color"] { width: 40px; height: 28px; cursor: pointer; }
+    p, footer, details { margin: 8px 0 0 82px; color: #bcbcbc; }
+    summary { color: #8acbff; cursor: pointer; }
+    details p { margin-left: 0; }
+    textarea { margin-top: 6px; width: 100%; font: 11px/1.4 monospace; resize: vertical; }
     [role="alert"] { color: #ffadad; }
   </style>
   <script defer src="../bin/inspector.js"></script>
 </head>
 <body>
-  <fieldset disabled>
+  <fieldset id="attention" hidden disabled>
     <div class="row">
       <span class="label" id="sources">Watch</span>
       <div role="group" aria-labelledby="sources">
@@ -34,8 +42,55 @@
         <option value="steady">Steady (reduced motion)</option>
       </select>
     </div>
+    <p>Choose one or both sources. This key checks local session status every two seconds while visible. It never answers or approves requests.</p>
   </fieldset>
-  <p>Choose one or both sources. This key checks local session status every two seconds while visible. It never answers or approves requests.</p>
+  <fieldset id="usage" hidden disabled>
+    <div class="row">
+      <label class="label" for="provider">Provider</label>
+      <select id="provider">
+        <option value="off">Off</option>
+        <option value="claude">Claude Code</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="label" for="account">Account</label>
+      <input id="account" type="text" maxlength="32" placeholder="default" spellcheck="false">
+    </div>
+    <div class="row">
+      <label class="label" for="window">Window</label>
+      <select id="window">
+        <option value="five_hour">5 hours</option>
+        <option value="seven_day">Weekly (7 days)</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="label" for="display">Display</label>
+      <select id="display">
+        <option value="used">Percent used</option>
+        <option value="remaining">Percent remaining</option>
+      </select>
+    </div>
+    <div class="row">
+      <label class="label" for="warning">Warning</label>
+      <div class="threshold">
+        <input id="warning" type="number" min="0" max="100" step="any">% used
+        <input type="color" id="warningColor" aria-label="Warning color">
+      </div>
+    </div>
+    <div class="row">
+      <label class="label" for="critical">Critical</label>
+      <div class="threshold">
+        <input id="critical" type="number" min="0" max="100" step="any">% used
+        <input type="color" id="criticalColor" aria-label="Critical color">
+      </div>
+    </div>
+    <details>
+      <summary>Connect Claude Code</summary>
+      <p>Use the same local alias on both keys, not your email. Run this command from your Claude status line with Node.js 24 or later:</p>
+      <textarea id="command" aria-label="Claude status-line command" rows="5" readonly></textarea>
+      <p>Keep any existing status line. See the README for setup and supported plans.</p>
+    </details>
+  </fieldset>
   <p id="error" role="alert"></p>
   <footer id="version"></footer>
 </body>

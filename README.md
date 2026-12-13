@@ -1,7 +1,8 @@
 # Agent Watch
 
-A macOS Stream Deck plugin that shows which coding agents are working and
-which need you. Only explicit requests for human input pulse.
+A macOS Stream Deck plugin that shows which coding agents are working, which
+need you, and how much of your Claude subscription limits you've used. Only
+explicit requests for human input pulse.
 
 ## Install and use
 
@@ -14,6 +15,10 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
 3. Drag **Agent Watch > Needs You** onto a key. In the key settings, enable
    **VS Code Copilot**, **Claude Code**, or both. Add another copy to watch
    providers separately. The settings also show the installed version.
+4. For quota readings, add **Agent Watch > Usage** twice and follow
+   [Claude usage setup](#claude-usage-setup) below.
+
+## Needs You
 
 An amber border marks the oldest observed wait. **?** means a question,
 a **padlock** means approval, and **NEEDS YOU** means the tool didn't specify
@@ -25,7 +30,7 @@ Blue shows the working count. A dim circle means idle, a brief green check
 means a turn finished, a red X means failure, and a gray dash means status is
 unavailable. An unavailable source cannot keep an old alert pulsing.
 
-## Sources and privacy
+### Status sources and privacy
 
 Both sources are off until selected. Visible keys share one local check per
 enabled source every two seconds. Hiding the last key for a source stops its
@@ -43,6 +48,66 @@ that the app is running. In addition to the Stream Deck app's `PATH`, the
 plugin checks the standard VS Code application location, `~/.local/bin`,
 `/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
 
+## Claude usage setup
+
+Each **Usage** key displays one subscription limit. Choose **Claude Code** on
+both keys, then pick **5 hours** on one and **Weekly (7 days)** on the other.
+**USED** and **LEFT** apply to both the percentage and the bar. **IN** shows
+the time to reset. Colors always follow **percent used**, even when showing
+what's left. Warning and critical colors and thresholds (initially 75% and
+90%) are per key and never blink.
+
+The source is Claude Code's [status-line data](https://code.claude.com/docs/en/statusline#rate-limit-usage),
+not the model context window, API throughput or token counts. Claude Code can
+report these windows on Pro, Max and Ultra after the first API response. Either
+window can be absent. The helper needs `node` (24 or later) on the status
+line's `PATH`. Agent Watch never edits Claude settings.
+
+**If you already have a status line**, keep it. For a shell script that already
+reads the JSON into `input`, add this immediately after that read. It sends a
+copy to the helper without consuming stdin again or changing your normal output:
+
+```sh
+if ! printf '%s\n' "$input" | node "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/claude-usage.js" default >/dev/null; then
+  printf '%s\n' 'Agent Watch usage update failed' >&2
+fi
+```
+
+**If you don't have a status line**, merge this field into your Claude Code
+settings, preserving other settings. The helper also prints a short usage
+summary in Claude Code:
+
+```json
+{
+  "statusLine": {
+    "type": "command",
+    "command": "node \"$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/claude-usage.js\" default"
+  }
+}
+```
+
+Use `default` for one account. For separate Claude configurations, give each
+a different local alias and use it both in the **Account** field and as the
+helper's last argument. **Connect Claude Code** in the key settings shows the
+command for that alias. Use a short label, not an email or credential.
+Sessions with the same alias replace the same reading; usage is never summed.
+
+The helper writes only the two reported percentages, reset timestamps and
+observation time to a private file under `~/Library/Caches/com.tedchamb.agent-watch/`.
+It runs on status-line events, not on a Stream Deck timer. Visible keys share
+one local read per alias about every five seconds and back off on errors.
+To stop collection, remove the helper call from the status line; switching
+off the keys stops reads, not Claude's status-line events.
+
+| Key | Meaning |
+| --- | --- |
+| **OFFLINE** | The snapshot is missing or unreadable. Check the alias and helper setup. |
+| **N/A** | Claude didn't report that window. This is not a zero reading. |
+| **STALE** | The reset time passed or the last reading is at least 15 minutes old. Wait for a fresh reading; the key never assumes a reset to zero. |
+
+The status line doesn't report sign-out separately. If updates stop after
+sign-out, the previous reading expires normally.
+
 ## Build and test
 
 On macOS with Node.js 24 or later:
@@ -52,9 +117,9 @@ npm ci
 npm test
 ```
 
-This type-checks, bundles, validates and packages the plugin, then tests the
-status engine and runs the installer contents against a simulated Stream Deck
-with fictional CLI responses. `npm run package` builds the installer alone at
+This type-checks, bundles, validates and packages the plugin, then tests both
+actions and the status-line helper in a simulated Stream Deck with fictional
+inputs. `npm run package` builds the installer alone at
 `dist/com.tedchamb.agent-watch.streamDeckPlugin`. The manifest version is the
 npm package version with a fourth `.0` component.
 
@@ -66,7 +131,7 @@ to cycle through requests or hold it to snooze. **Simulate reply** shows what
 happens when work resumes.
 
 The mockup runs offline with simulated sessions. Focus, cycling, snooze,
-Codex support and separate 5-hour and weekly usage keys are still planned in
+Codex support and additional usage sources are still planned in
 the [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1).
 
 ## License
