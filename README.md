@@ -1,8 +1,62 @@
 # Agent Watch
 
-A macOS Stream Deck plugin concept for seeing which coding agents are working,
-which ones need you, and how close you are to each provider's usage limits.
-Only requests that need a human response should blink.
+A macOS Stream Deck plugin that shows which coding agents are working and
+which need you. Only explicit requests for human input pulse.
+
+## Install and use
+
+Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
+
+1. Download `com.tedchamb.agent-watch.streamDeckPlugin` from a successful
+   [Verify build](https://github.com/tedchamb/streamdeck_agent_watch/actions/workflows/verify-build.yml)
+   run, or build it below.
+2. Double-click the installer and confirm installation in Stream Deck.
+3. Drag **Agent Watch > Needs You** onto a key. In the key settings, enable
+   **VS Code Copilot**, **Claude Code**, or both. Add another copy to watch
+   providers separately. The settings also show the installed version.
+
+An amber border marks the oldest observed wait. **?** means a question,
+a **padlock** means approval, and **NEEDS YOU** means the tool didn't specify
+the reason. `+N` counts other requests. The timer starts when the plugin first
+sees a request; `2 RUN` means two other sessions are working. Choose **Pulse**,
+**Slow blink**, or **Steady** for the border.
+
+Blue shows the working count. A dim circle means idle, a brief green check
+means a turn finished, a red X means failure, and a gray dash means status is
+unavailable. An unavailable source cannot keep an old alert pulsing.
+
+## Sources and privacy
+
+Both sources are off until selected. Visible keys share one local check per
+enabled source every two seconds. Hiding the last key for a source stops its
+checks. The plugin keeps only session identifiers, status and timing in memory,
+not prompts, titles, transcripts, or raw CLI output. It doesn't install hooks,
+change agent settings, send answers, or grant permission.
+
+| Source | Requirements and limits |
+| --- | --- |
+| VS Code Copilot | A running VS Code Agent Host supporting `code agent ps --json --log off`. Only Copilot sessions reported by the host are visible, not standalone Copilot CLI sessions. [InputNeeded](https://microsoft.github.io/agent-host-protocol/reference/session.html#sessionstatus) doesn't distinguish questions from approvals. A session leaving the active list clears the alert without assuming it succeeded. |
+| Claude Code | A version supporting [`claude agents --json`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json). Uses live and background session status, including `waitingFor` when provided. |
+
+If a key says **OFFLINE**, check that the corresponding command works and
+that the app is running. In addition to the Stream Deck app's `PATH`, the
+plugin checks the standard VS Code application location, `~/.local/bin`,
+`/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
+
+## Build and test
+
+On macOS with Node.js 24 or later:
+
+```sh
+npm ci
+npm test
+```
+
+This type-checks, bundles, validates and packages the plugin, then tests the
+status engine and runs the installer contents against a simulated Stream Deck
+with fictional CLI responses. `npm run package` builds the installer alone at
+`dist/com.tedchamb.agent-watch.streamDeckPlugin`. The manifest version is the
+npm package version with a fourth `.0` component.
 
 ## Try the design
 
@@ -11,9 +65,9 @@ browser. Switch between one key and four, try **Two waiting**, then tap a key
 to cycle through requests or hold it to snooze. **Simulate reply** shows what
 happens when work resumes.
 
-The mockup runs offline with simulated sessions. It is not an installable
-plugin. The [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1)
-also covers separate 5-hour and weekly usage keys for supported plans.
+The mockup runs offline with simulated sessions. Focus, cycling, snooze,
+Codex support and separate 5-hour and weekly usage keys are still planned in
+the [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1).
 
 ## License
 

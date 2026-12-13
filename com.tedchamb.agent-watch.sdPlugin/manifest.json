@@ -1,0 +1,47 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "UUID": "com.tedchamb.agent-watch",
+  "Name": "Agent Watch",
+  "Category": "Agent Watch",
+  "Author": "tedchamb",
+  "Description": "See working agents and requests for input from VS Code Copilot and Claude Code on your Mac.",
+  "Version": "0.1.0.0",
+  "Icon": "imgs/plugin",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.js",
+  "PropertyInspectorPath": "ui/inspector.html",
+  "SDKVersion": 3,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    }
+  ],
+  "Actions": [
+    {
+      "UUID": "com.tedchamb.agent-watch.needs-you",
+      "Name": "Needs You",
+      "Tooltip": "Watch selected local agents. Only requests for human input pulse.",
+      "Icon": "imgs/attention",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableCaching": true,
+      "SupportedInMultiActions": false,
+      "SupportedInKeyLogicActions": false,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "imgs/setup",
+          "ShowTitle": false
+        }
+      ]
+    }
+  ]
+}
