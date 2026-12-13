@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Agent Watch</title>
+  <style>
+    :root { color-scheme: dark; font: 12px/1.45 -apple-system, sans-serif; color: #ededed; }
+    body { margin: 8px; }
+    fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+    .row { display: grid; grid-template-columns: 72px 1fr; gap: 10px; margin-bottom: 10px; }
+    .label { text-align: right; justify-content: flex-end; color: #c9c9c9; line-height: 26px; }
+    label { display: flex; align-items: center; min-height: 26px; gap: 6px; cursor: pointer; }
+    input { margin: 0; accent-color: #2784db; }
+    select { min-width: 0; font: inherit; color: inherit; background: #414141; border: 0; border-radius: 4px; padding: 5px; }
+    p, footer { margin: 8px 0 0 82px; color: #bcbcbc; }
+    [role="alert"] { color: #ffadad; }
+  </style>
+  <script defer src="../bin/inspector.js"></script>
+</head>
+<body>
+  <fieldset disabled>
+    <div class="row">
+      <span class="label" id="sources">Watch</span>
+      <div role="group" aria-labelledby="sources">
+        <label><input id="copilot" type="checkbox">VS Code Copilot</label>
+        <label><input id="claude" type="checkbox">Claude Code</label>
+      </div>
+    </div>
+    <div class="row">
+      <label class="label" for="motion">Wait border</label>
+      <select id="motion">
+        <option value="pulse">Pulse</option>
+        <option value="blink">Slow blink</option>
+        <option value="steady">Steady (reduced motion)</option>
+      </select>
+    </div>
+  </fieldset>
+  <p>Choose one or both sources. This key checks local session status every two seconds while visible. It never answers or approves requests.</p>
+  <p id="error" role="alert"></p>
+  <footer id="version"></footer>
+</body>
+</html>

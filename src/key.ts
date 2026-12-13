@@ -1,0 +1,56 @@
+import { providers, summarize, type Readings, type Settings } from "./status.ts";
+
+const amber = "#ffcb54";
+const blue = "#74d6ff";
+const gray = "#a1acb7";
+const lock = '<path d="M54 65V54a18 18 0 0 1 36 0v11" fill="none" stroke="currentColor" stroke-width="7"/><rect x="44" y="62" width="56" height="42" rx="7"/><path d="M72 80v9" stroke="#261a06" stroke-width="7" stroke-linecap="round"/>';
+
+function text(label: string, y: number, size: number) {
+  return `<text x="72" y="${y}" font-size="${size}">${label}</text>`;
+}
+
+function key(label: string, symbol: string, caption: string, color: string, opacity?: number) {
+  const border = opacity === undefined ? "" :
+    `<rect x="5" y="5" width="134" height="134" rx="19" fill="none" stroke="${amber}" stroke-width="7" stroke-opacity="${opacity.toFixed(2)}"/>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" font-family="Helvetica" font-weight="bold" text-anchor="middle">
+    <rect width="144" height="144" fill="${border ? "#261a06" : "#080c11"}"/>
+    ${border}<g fill="#f3f7fa">${text(label, 30, label.length > 10 ? 16 : 18)}</g>
+    <g color="${color}" fill="${color}">${symbol}${text(caption, 126, caption.length > 10 ? 16 : 18)}</g>
+  </svg>`;
+}
+
+function elapsed(ms: number) {
+  const seconds = Math.floor(Math.max(0, ms) / 1000);
+  const minutes = Math.floor(seconds / 60);
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, "0")}`;
+  return `${minutes}:${String(seconds % 60).padStart(2, "0")}`;
+}
+
+function borderOpacity(motion: Settings["motion"], now: number) {
+  if (motion === "steady") return 1;
+  if (motion === "blink") return now % 3_000 < 1_500 ? 1 : 0.12;
+  return 0.6 + 0.4 * Math.cos(now * 2 * Math.PI / 1_500);
+}
+
+export function renderKey(settings: Settings, readings: Readings, now: number) {
+  const selected = providers.filter(provider => settings[provider] === true);
+  if (!selected.length) return key("AGENTS", text("+", 99, 78), "SET UP", blue);
+  const label = selected.length === 1 ? selected[0]!.toUpperCase() : "AGENTS";
+  const { first, pending, working, offline, checking, failed, finished } = summarize(selected, readings, now);
+  const count = working > 99 ? "99+" : String(working);
+  if (first) {
+    const more = pending > 1 ? ` +${pending - 1}` : "";
+    const symbol = first.reason === "approval" ? lock : first.reason === "question" ? text("?", 103, 88)
+      : text("NEEDS", 69, 30) + text("YOU", 100, 30);
+    const caption = elapsed(now - first.since) + (working ? `  ${count} RUN` : "");
+    return key(first.provider.toUpperCase() + more, symbol, caption, amber, borderOpacity(settings.motion, now));
+  }
+  if (failed) return key(label, text("X", 101, 78), working ? `${count} WORKING` : "FAILED", "#ff777b");
+  if (working) return key(offline ? "WORKING" : label, text(count, 103, working > 9 ? 66 : 86),
+    offline ? `${offline} OFFLINE` : "WORKING", blue);
+  if (checking) return key(label, text("...", 87, 58), "CHECKING", gray);
+  if (offline) return key(label, '<path d="M47 72h50" stroke="#a1acb7" stroke-width="8"/>',
+    offline === selected.length ? "OFFLINE" : `${offline} OFFLINE`, gray);
+  if (finished) return key(label, '<path d="M39 72l22 22 45-46" stroke="#65ebac" stroke-width="10" fill="none"/>', "DONE", "#65ebac");
+  return key(label, '<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>', "IDLE", gray);
+}
