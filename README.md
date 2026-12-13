@@ -8,7 +8,8 @@ explicit requests for human input pulse.
 
 Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
 
-1. Download `com.tedchamb.agent-watch.streamDeckPlugin` from a successful
+1. Download `com.tedchamb.agent-watch.streamDeckPlugin` from the latest
+   [release](https://github.com/tedchamb/streamdeck_agent_watch/releases/latest), a successful
    [Verify build](https://github.com/tedchamb/streamdeck_agent_watch/actions/workflows/verify-build.yml)
    run, or build it below.
 2. Double-click the installer and confirm installation in Stream Deck.
@@ -122,6 +123,34 @@ actions and the status-line helper in a simulated Stream Deck with fictional
 inputs. `npm run package` builds the installer alone at
 `dist/com.tedchamb.agent-watch.streamDeckPlugin`. The manifest version is the
 npm package version with a fourth `.0` component.
+
+The [Verify build workflow](.github/workflows/verify-build.yml) runs on macOS
+with Node.js 24 for pull requests and pushes to `main`. It builds, validates
+and packages the plugin, then runs the tests against that build. The verified
+installer is available directly from **Artifacts** on the run summary.
+
+On pushes to `main`, the workflow also publishes the installer as a GitHub
+release when files that go into it (`src/`, `scripts/build.mjs`, the `.sdPlugin`
+folder, `package.json`, `package-lock.json`, `tsconfig.json` or `LICENSE`) changed
+since the latest `v*` release tag. The first push without a release tag publishes
+the initial release. Docs, tests, workflows and version-only bumps don't trigger
+subsequent releases.
+
+The tag points to the commit that was built, using its `package.json` version.
+After publishing, the workflow raises the patch version in `package.json`,
+`package-lock.json` and the manifest on `main` for the next release. The workflow
+needs permission to push that commit to `main`.
+
+To choose a new minor or major version, run
+`npm version <version> --no-git-tag-version` and set the manifest's `Version`
+to the same version with `.0` appended. The next release with installer changes
+will use that version.
+
+## Dependency updates
+
+[Dependabot](.github/dependabot.yml) checks npm packages and GitHub Actions
+daily, with a three-day cooldown for new versions. Security updates aren't
+delayed by this schedule or cooldown.
 
 ## Try the design
 
