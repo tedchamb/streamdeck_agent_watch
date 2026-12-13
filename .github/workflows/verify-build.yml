@@ -9,19 +9,37 @@ on:
 permissions:
   contents: read
 
+# Serialize main runs so only one run at a time can publish a release.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   verify:
     runs-on: macos-latest
     timeout-minutes: 10
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release-sha: ${{ steps.version.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+          # A queued main run must include any version bump from the previous release.
+          ref: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && github.ref || github.sha }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '24'
           cache: npm
       - run: npm ci
+      - name: Check whether the installer needs a release
+        id: version
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          version="$(node scripts/release-version.mjs check)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git rev-parse HEAD | sed 's/^/sha=/' >> "$GITHUB_OUTPUT"
       - name: Build, validate and package Agent Watch
         run: npm run package
       - name: Test the built plugin
@@ -31,3 +49,47 @@ jobs:
           path: dist/com.tedchamb.agent-watch.streamDeckPlugin
           archive: false
           if-no-files-found: error
+
+  release:
+    needs: verify
+    if: needs.verify.outputs.version != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify.outputs.release-sha }}
+          fetch-depth: 0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: com.tedchamb.agent-watch.streamDeckPlugin
+          path: dist
+          # The installer is itself a zip; keep it intact.
+          skip-decompress: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          RELEASE_SHA: ${{ needs.verify.outputs.release-sha }}
+        run: |
+          tag="v$VERSION"
+          if git show-ref --verify --quiet "refs/tags/$tag"; then
+            echo "::error::Tag $tag already exists; refusing to publish a different build under it."
+            exit 1
+          fi
+          gh release create "$tag" dist/com.tedchamb.agent-watch.streamDeckPlugin \
+            --target "$RELEASE_SHA" --title "$tag" --generate-notes
+      - name: Bump the version for the next release
+        run: |
+          version="$(node scripts/release-version.mjs bump)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json com.tedchamb.agent-watch.sdPlugin/manifest.json
+          git commit -m "Prepare version $version" \
+            -m "Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>"
+          git fetch origin main
+          git rebase FETCH_HEAD
+          git push origin HEAD:main
