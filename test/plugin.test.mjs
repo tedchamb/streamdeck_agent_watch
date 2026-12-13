@@ -125,7 +125,7 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   assert.deepEqual([calls("code"), calls("claude")], before);
 });
 
-test("packaged Needs You keys focus only allowed apps, share snooze, and cancel a hidden key's hold", async t => {
+test("packaged Agent Status keys focus only allowed apps, share snooze, and cancel a hidden key's hold", async t => {
   const { home, calls, update, send, image } = await startPlugin(t, "needs-you");
   writeFileSync(join(home, "code.json"), JSON.stringify([
     { provider: "copilot", resource: "private-test-marker", status: 24 },
