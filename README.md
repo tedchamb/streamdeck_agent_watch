@@ -14,3 +14,7 @@ happens when work resumes.
 The mockup runs offline with simulated sessions. It is not an installable
 plugin. The [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1)
 also covers separate 5-hour and weekly usage keys for supported plans.
+
+## License
+
+[MIT](LICENSE)
