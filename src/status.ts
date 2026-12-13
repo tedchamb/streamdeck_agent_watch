@@ -1,11 +1,40 @@
 export const providers = ["copilot", "claude"] as const;
 export type Provider = typeof providers[number];
-export type Settings = { copilot?: boolean; claude?: boolean; motion?: "pulse" | "blink" | "steady" };
+const vscode = { label: "VS Code", id: "com.microsoft.VSCode" } as const;
+export const claudeApps = [
+  { label: "Terminal", id: "com.apple.Terminal" },
+  { label: "iTerm2", id: "com.googlecode.iterm2" },
+  { label: "Ghostty", id: "com.mitchellh.ghostty" },
+  vscode,
+  { label: "Claude", id: "com.anthropic.claudefordesktop" },
+] as const;
+export type Settings = {
+  copilot?: boolean;
+  claude?: boolean;
+  claudeApp?: typeof claudeApps[number]["id"];
+  motion?: "pulse" | "blink" | "steady";
+};
+
+export function focusApp(provider: Provider, settings: Settings) {
+  if (provider === "copilot") return vscode;
+  const id = settings.claudeApp ?? claudeApps[0].id;
+  return claudeApps.find(app => app.id === id);
+}
+
 export const staleAfterMs = 5_000;
 
 type Reason = "input" | "question" | "approval";
 type Activity = Reason | "working" | "idle" | "done" | "failed";
-type Session = { state: Activity; since: number };
+export type Wait = {
+  state: "waiting";
+  provider: Provider;
+  id: string;
+  reason: Reason;
+  since: number;
+  snoozedUntil: number;
+};
+export type Cursor = { oldest: Wait; request: Wait };
+type Session = Wait | { state: Exclude<Activity, Reason>; since: number };
 export type Snapshot = { at: number; offline: boolean; sessions: Map<string, Session> };
 export type Readings = Partial<Record<Provider, Snapshot>>;
 
@@ -55,8 +84,14 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
       return;
     }
     const duplicate = result.sessions.get(id);
-    if (duplicate && waiting(duplicate.state)) return;
+    if (duplicate?.state === "waiting") return;
     const last = prior?.get(id);
+    if (waiting(state)) {
+      // A continuous wait shares its identity and snooze across polls and visible keys.
+      result.sessions.set(id, last?.state === "waiting" && last.reason === state
+        ? last : { state: "waiting", provider, id, reason: state, since: at, snoozedUntil: 0 });
+      return;
+    }
     // Previously completed background sessions aren't new completions on startup.
     if (state === "done" && (!last || last.state === "idle")) state = "idle";
     if (state === "idle" && (last?.state === "working" || last?.state === "done")) state = "done";
@@ -97,9 +132,9 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
   return result;
 }
 
-export function summarize(selected: Provider[], readings: Readings, now: number) {
-  let first: { provider: Provider; reason: Reason; since: number } | undefined;
-  let working = 0, pending = 0, offline = 0;
+export function summarize(selected: Provider[], readings: Readings, now: number, cursor?: Cursor) {
+  const waits: Wait[] = [];
+  let working = 0, offline = 0;
   let checking = false, failed = false, finished = false;
   for (const provider of selected) {
     const source = readings[provider];
@@ -112,14 +147,23 @@ export function summarize(selected: Provider[], readings: Readings, now: number)
       continue;
     }
     if (source.offline) offline++;
-    for (const { state, since } of source.sessions.values()) {
-      if (waiting(state)) {
-        pending++;
-        if (!first || since < first.since) first = { provider, reason: state, since };
-      } else if (state === "working") working++;
-      else if (state === "failed") failed = true;
-      else if (state === "done" && now - since < 5_000) finished = true;
+    for (const session of source.sessions.values()) {
+      if (session.state === "waiting") waits.push(session);
+      else if (session.state === "working") working++;
+      else if (session.state === "failed") failed = true;
+      else if (session.state === "done" && now - session.since < 5_000) finished = true;
     }
   }
-  return { first, pending, working, offline, checking, failed, finished };
+  const active = waits.filter(wait => wait.snoozedUntil <= now);
+  const choices = active.length ? active : waits;
+  choices.sort((a, b) => a.since - b.since || providers.indexOf(a.provider) - providers.indexOf(b.provider) || a.id.localeCompare(b.id));
+  // Reset the cycle when the oldest eligible request changes, including when a snooze expires.
+  const oldest = choices[0];
+  const index = cursor && cursor.oldest === oldest ? choices.indexOf(cursor.request) : -1;
+  const current = index < 0 ? undefined : cursor;
+  const first = current?.request ?? oldest;
+  const request = choices[index + 1] ?? oldest;
+  const next = oldest && request && { oldest, request };
+  const position = index >= 0 && choices.length > 1 ? `${index + 1}/${choices.length}` : undefined;
+  return { first, current, next, position, pending: waits.length, working, offline, checking, failed, finished };
 }

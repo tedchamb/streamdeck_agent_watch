@@ -5,7 +5,7 @@
   "Category": "Agent Watch",
   "Author": "tedchamb",
   "Description": "Watch VS Code Copilot and Claude Code activity, input requests and Claude subscription limits on your Mac.",
-  "Version": "0.2.5.0",
+  "Version": "0.3.0.0",
   "Icon": "imgs/plugin",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
@@ -27,7 +27,7 @@
     {
       "UUID": "com.tedchamb.agent-watch.needs-you",
       "Name": "Needs You",
-      "Tooltip": "Watch selected local agents. Only requests for human input pulse.",
+      "Tooltip": "Tap to focus a waiting agent's app, tap again to cycle, or hold to snooze that request for five minutes.",
       "Icon": "imgs/attention",
       "Controllers": [
         "Keypad"

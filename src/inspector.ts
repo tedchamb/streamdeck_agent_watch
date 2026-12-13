@@ -1,5 +1,5 @@
 import type { RegistrationInfo } from "@elgato/streamdeck";
-import type { Settings } from "./status.ts";
+import { claudeApps, type Settings } from "./status.ts";
 import { usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
 
 type KeySettings = Settings & UsageSettings;
@@ -17,6 +17,9 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const command = document.querySelector<HTMLTextAreaElement>("#command")!;
   command.onfocus = () => command.select();
   const motion = select("motion");
+  const claudeApp = select("claudeApp");
+  const claudeFocus = document.querySelector<HTMLElement>("#claudeFocus")!;
+  for (const app of claudeApps) claudeApp.add(new Option(app.label, app.id));
   const defaultMotion = matchMedia("(prefers-reduced-motion: reduce)").matches ? "steady" : "pulse";
   const socket = new WebSocket(`ws://127.0.0.1:${port}`);
 
@@ -33,6 +36,9 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
     if (!usage) {
       input("copilot").checked = settings.copilot === true;
       input("claude").checked = settings.claude === true;
+      claudeFocus.hidden = !input("claude").checked;
+      claudeApp.value = settings.claudeApp ?? claudeApps[0].id;
+      error.textContent = !claudeFocus.hidden && !claudeApp.value ? "Choose an app to focus for Claude Code." : "";
       motion.value = settings.motion ?? defaultMotion;
       return;
     }
@@ -82,9 +88,17 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
         return;
       }
     } else {
+      claudeFocus.hidden = !input("claude").checked;
+      const app = claudeApps.find(option => option.id === claudeApp.value);
+      if (!claudeFocus.hidden && !app) {
+        error.textContent = "Choose an app to focus for Claude Code.";
+        return;
+      }
+      error.textContent = "";
       next = {
         copilot: input("copilot").checked,
         claude: input("claude").checked,
+        ...(app && { claudeApp: app.id }),
         motion: motion.value === "steady" || motion.value === "blink" ? motion.value : "pulse",
       };
     }

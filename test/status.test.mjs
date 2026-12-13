@@ -1,11 +1,133 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { AttentionControls } from "../src/controls.ts";
 import { renderKey } from "../src/key.ts";
-import { snapshot, summarize } from "../src/status.ts";
+import { focusApp, snapshot, summarize } from "../src/status.ts";
 
 const both = { copilot: true, claude: true };
 const session = (resource, status) => ({ provider: "copilot", resource, status });
 const question = { sessionId: "a", status: "waiting", waitingFor: "input needed" };
+
+function makeKey(settings, readings) {
+  const key = new AttentionControls(settings, readings);
+  const opened = [];
+  const render = () => key.render(Date.now());
+  const down = () => key.keyDown(provider => opened.push(provider), render);
+  const up = () => key.keyUp();
+  render();
+  return { opened, render, down, up, tap() { down(); up(); } };
+}
+
+test("taps focus the displayed request, cycle independently across polls, and wrap", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const readings = {
+    claude: snapshot("claude", [question], 100),
+    copilot: snapshot("copilot", [session("a", 24)], 200),
+  };
+  const one = makeKey(both, readings);
+  const two = makeKey(both, readings);
+  one.down();
+  t.mock.timers.tick(699);
+  assert.deepEqual(one.opened, []);
+  one.up();
+  assert.match(one.render(), />CLAUDE 1\/2</);
+  readings.claude = snapshot("claude", [question], Date.now(), readings.claude);
+  one.tap();
+  assert.match(one.render(), />COPILOT 2\/2</);
+  two.tap();
+  assert.deepEqual(two.opened, ["claude"]);
+  one.tap();
+  assert.deepEqual(one.opened, ["claude", "copilot", "claude"]);
+  readings.claude = snapshot("claude", [], Date.now(), readings.claude);
+  assert.match(one.render(), />COPILOT</);
+  one.tap();
+  assert.equal(one.opened.at(-1), "copilot");
+});
+
+test("a hold snoozes one continuous request on every key for exactly five minutes without focusing", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const readings = {};
+  function poll() {
+    readings.claude = snapshot("claude", [question], Date.now(), readings.claude);
+    readings.copilot = snapshot("copilot", [session("a", 24)], Date.now(), readings.copilot);
+  }
+  readings.claude = snapshot("claude", [question], 500);
+  poll();
+  const all = makeKey(both, readings);
+  const single = makeKey({ claude: true }, readings);
+  all.down();
+  t.mock.timers.tick(699);
+  assert.doesNotMatch(single.render(), /stroke-dasharray/);
+  t.mock.timers.tick(1);
+  assert.match(single.render(), /stroke-dasharray/);
+  assert.doesNotMatch(single.render(), /stroke-opacity/);
+  assert.match(all.render(), />COPILOT \+1</);
+  assert.match(all.render(), /stroke-opacity/);
+  all.up();
+  assert.deepEqual(all.opened, []);
+  all.tap();
+  assert.deepEqual(all.opened, ["copilot"]);
+  for (let i = 0; i < 149; i++) {
+    t.mock.timers.tick(2_000);
+    poll();
+  }
+  t.mock.timers.tick(1_999);
+  assert.match(single.render(), /stroke-dasharray/);
+  t.mock.timers.tick(1);
+  assert.match(single.render(), /stroke-opacity/);
+  assert.match(all.render(), />CLAUDE \+1</);
+  assert.match(single.render(), />5:01</);
+});
+
+test("an all-snoozed queue can be unmuted and a new wait never inherits an old snooze", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  const readings = { claude: snapshot("claude", [question], Date.now()) };
+  const key = makeKey({ claude: true }, readings);
+  function hold() {
+    key.down();
+    t.mock.timers.tick(700);
+    key.up();
+  }
+  function update(rows) {
+    readings.claude = snapshot("claude", rows, Date.now(), readings.claude);
+    return key.render();
+  }
+  hold();
+  assert.match(key.render(), /stroke-dasharray/);
+  hold();
+  assert.match(key.render(), /stroke-opacity/);
+  hold();
+  assert.match(update([{ ...question, waitingFor: "permission prompt" }]), /stroke-opacity/);
+  hold();
+  update([{ sessionId: "a", status: "busy" }]);
+  assert.match(update([question]), /stroke-opacity/);
+  hold();
+  update(null);
+  assert.match(update([question]), /stroke-opacity/);
+  assert.deepEqual(key.opened, []);
+});
+
+test("a request ending during a press never transfers a tap or hold to a different wait", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
+  for (const duration of [50, 700]) {
+    const readings = { claude: snapshot("claude", [question], Date.now()) };
+    const key = makeKey(both, readings);
+    key.down();
+    readings.claude = snapshot("claude", [], Date.now(), readings.claude);
+    readings.copilot = snapshot("copilot", [session("b", 24)], Date.now());
+    key.render();
+    t.mock.timers.tick(duration);
+    key.up();
+    assert.deepEqual(key.opened, []);
+    assert.match(key.render(), /stroke-opacity/);
+  }
+});
+
+test("app fallback uses Terminal by default and rejects arbitrary targets", () => {
+  assert.equal(focusApp("claude", {}).id, "com.apple.Terminal");
+  assert.equal(focusApp("claude", { claudeApp: "file:///arbitrary" }), undefined);
+  assert.equal(focusApp("copilot", { claudeApp: "com.apple.Terminal" }).id, "com.microsoft.VSCode");
+});
 
 test("Copilot counts a session once across hosts and recognizes input even with the read flag set", () => {
   const copilot = snapshot("copilot", [

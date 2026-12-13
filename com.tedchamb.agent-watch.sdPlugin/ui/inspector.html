@@ -8,6 +8,7 @@
     body { margin: 8px; }
     fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
     .row { display: grid; grid-template-columns: 72px 1fr; gap: 10px; margin-bottom: 10px; }
+    [hidden] { display: none; }
     .label { text-align: right; justify-content: flex-end; color: #c9c9c9; line-height: 26px; }
     label { display: flex; align-items: center; min-height: 26px; gap: 6px; cursor: pointer; }
     input { margin: 0; accent-color: #2784db; }
@@ -34,6 +35,10 @@
         <label><input id="claude" type="checkbox">Claude Code</label>
       </div>
     </div>
+    <div class="row" id="claudeFocus" hidden>
+      <label class="label" for="claudeApp">Claude app</label>
+      <select id="claudeApp" aria-describedby="focusHint"></select>
+    </div>
     <div class="row">
       <label class="label" for="motion">Wait border</label>
       <select id="motion">
@@ -42,7 +47,9 @@
         <option value="steady">Steady (reduced motion)</option>
       </select>
     </div>
-    <p>Choose one or both sources. This key checks local session status every two seconds while visible. It never answers or approves requests.</p>
+    <p id="focusHint">Tap to bring the app forward. Copilot uses VS Code. For Claude Code, choose the app you use. Tap again to cycle waiting requests.</p>
+    <p>Hold for 0.7 seconds to snooze just that request for five minutes. A dashed border means snoozed. Hold again to unmute.</p>
+    <p>Checks selected sources every two seconds while visible. Never answers or approves requests.</p>
   </fieldset>
   <fieldset id="usage" hidden disabled>
     <div class="row">
