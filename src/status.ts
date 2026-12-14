@@ -1,7 +1,7 @@
-export const providers = ["copilot", "claude", "codex"] as const;
+export const providers = ["copilot", "cli", "claude", "codex"] as const;
 export type Provider = typeof providers[number];
 const vscode = { label: "VS Code", id: "com.microsoft.VSCode" } as const;
-const terminals = [
+export const terminals = [
   { label: "Terminal", id: "com.apple.Terminal" },
   { label: "iTerm2", id: "com.googlecode.iterm2" },
   { label: "Ghostty", id: "com.mitchellh.ghostty" },
@@ -11,6 +11,8 @@ export const claudeApps = [...terminals, { label: "Claude", id: "com.anthropic.c
 export const codexApps = [...terminals, { label: "Codex", id: "com.openai.codex" }] as const;
 export type Settings = {
   copilot?: boolean;
+  cli?: boolean;
+  cliApp?: typeof terminals[number]["id"];
   claude?: boolean;
   claudeApp?: typeof claudeApps[number]["id"];
   codex?: boolean;
@@ -20,6 +22,7 @@ export type Settings = {
 
 export function focusApp(provider: Provider, settings: Settings) {
   if (provider === "copilot") return vscode;
+  if (provider === "cli") return terminals.find(app => app.id === (settings.cliApp ?? terminals[0].id));
   if (provider === "codex") return codexApps.find(app => app.id === (settings.codexApp ?? terminals[0].id));
   const id = settings.claudeApp ?? claudeApps[0].id;
   return claudeApps.find(app => app.id === id);
@@ -123,7 +126,8 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
     if (typeof flags !== "number" || !Number.isInteger(flags) || flags < 0 || flags > 0xffffffff) {
       result.offline = true;
     } else if (!(flags & archived)) {
-      add(row.resource, copilotState(flags));
+      const id = typeof row.resource === "string" ? row.resource.replace(/^(github[.-]?)?copilot([.-]?cli)?:\/+/i, "") : undefined;
+      add(id, copilotState(flags));
     }
   }
 
@@ -140,6 +144,11 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
       result.offline = true;
     } else if (provider === "codex") {
       if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status));
+    } else if (provider === "cli") {
+      const state = row.state;
+      if (state === "working" || state === "idle" || state === "question" || state === "approval" ||
+        state === "failed" || state === "done") add(row.id, state);
+      else result.offline = true;
     } else if (row.state !== "stopped") {
       const processId = Number.isInteger(row.pid) && typeof row.startedAt === "number"
         ? `${row.pid}:${row.startedAt}` : undefined;
@@ -164,7 +173,10 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
       continue;
     }
     if (source.offline) offline++;
-    for (const session of source.sessions.values()) {
+    for (const [id, session] of source.sessions) {
+      // The live host is authoritative when hooks report the same Copilot SDK session.
+      if (provider === "cli" && selected.includes("copilot") && readings.copilot &&
+        now - readings.copilot.at < staleAfterMs && readings.copilot.sessions.has(id)) continue;
       if (session.state === "waiting") waits.push(session);
       else if (session.state === "working") working++;
       else if (session.state === "failed") failed = true;

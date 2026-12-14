@@ -14,7 +14,7 @@ for (const dir of [bin, imgs, "dist"]) mkdirSync(dir, { recursive: true });
 
 writeFileSync(`${bin}/package.json`, '{"type":"commonjs"}\n');
 const { metafile } = await build({
-  entryPoints: ["src/plugin.ts", "src/claude-usage.ts"], outdir: bin, bundle: true,
+  entryPoints: ["src/plugin.ts", "src/claude-usage.ts", "src/copilot-hook.ts"], outdir: bin, bundle: true,
   platform: "node", target: "node24", format: "cjs", metafile: true,
 });
 await build({
@@ -23,6 +23,17 @@ await build({
 });
 
 copyFileSync("LICENSE", `${bin}/LICENSE.txt`);
+const hooks = {};
+for (const event of ["sessionStart", "userPromptSubmitted", "notification", "postToolUse",
+  "postToolUseFailure", "agentStop", "errorOccurred", "sessionEnd"]) {
+  hooks[event] = [{
+    type: "command",
+    bash: `exec node "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/${plugin}/bin/copilot-hook.js" ${event}`,
+    timeoutSec: 2,
+    ...(event === "notification" && { matcher: "permission_prompt|elicitation_dialog" }),
+  }];
+}
+writeFileSync(`${bin}/agent-watch.json`, JSON.stringify({ version: 1, hooks }, null, 2));
 const packages = new Set();
 for (const input of Object.keys(metafile.inputs)) {
   const name = input.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];

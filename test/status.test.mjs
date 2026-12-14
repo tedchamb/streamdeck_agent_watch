@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AttentionControls } from "../src/controls.ts";
+import { hookState } from "../src/copilot-cli.ts";
 import { renderKey } from "../src/key.ts";
 import { focusApp, snapshot, summarize } from "../src/status.ts";
 
@@ -127,6 +128,23 @@ test("app fallback uses Terminal by default and rejects arbitrary targets", () =
   assert.equal(focusApp("claude", {}).id, "com.apple.Terminal");
   assert.equal(focusApp("claude", { claudeApp: "file:///arbitrary" }), undefined);
   assert.equal(focusApp("copilot", { claudeApp: "com.apple.Terminal" }).id, "com.microsoft.VSCode");
+});
+
+test("CLI ignores ordinary notifications and duplicate sessions prefer live VS Code state", () => {
+  for (const notification_type of ["shell_completed", "agent_idle", "agent_completed"]) {
+    assert.equal(hookState("notification", { notification_type }), undefined);
+  }
+  assert.equal(hookState("notification", { notification_type: "permission_prompt", agent_id: "sub" }), undefined);
+  const readings = {
+    copilot: snapshot("copilot", [session("copilotcli:/shared", 40)], 100),
+    cli: snapshot("cli", [{ id: "shared", state: "approval" }, { id: "other", state: "question" }], 200),
+  };
+  const combined = summarize(["cli", "copilot"], readings, 300);
+  assert.equal(combined.working, 1);
+  assert.equal(combined.pending, 1);
+  assert.equal(combined.first.reason, "question");
+  assert.equal(summarize(["cli"], readings, 300).pending, 2);
+  assert.equal(focusApp("cli", { cliApp: "com.googlecode.iterm2" }).label, "iTerm2");
 });
 
 test("Codex flags distinguish approvals and questions from working, idle, failed and unloaded threads", () => {

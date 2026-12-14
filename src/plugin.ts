@@ -8,6 +8,7 @@ import streamDeck, {
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
 import { readCodexQuota, watchCodex } from "./codex.ts";
+import { watchCli } from "./copilot-cli.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
 import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
@@ -52,14 +53,16 @@ function read(provider: Provider, poll: Poll, start: number) {
   const controller = new AbortController();
   poll.pending = controller;
   poll.next = start + 2_000;
-  if (provider === "codex") {
-    watchCodex(streamDeck.info.plugin.version, controller.signal, rows => {
+  if (provider === "codex" || provider === "cli") {
+    const report = (rows: unknown[] | undefined) => {
       if (!rows) {
         delete poll.pending;
         poll.next = Date.now() + 2_000;
       }
-      publish(provider, rows, rows ? undefined : "local Codex app server unavailable");
-    });
+      publish(provider, rows, rows ? undefined : "local status connection unavailable");
+    };
+    if (provider === "cli") watchCli(controller.signal, report);
+    else watchCodex(streamDeck.info.plugin.version, controller.signal, report);
     return;
   }
   const [command, ...args] = commands[provider];

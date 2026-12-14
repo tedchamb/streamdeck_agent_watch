@@ -14,7 +14,7 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
    run, or build it below.
 2. Double-click the installer and confirm installation in Stream Deck.
 3. Drag **Agent Watch > Agent Status** onto a key. In the key settings, enable
-   **VS Code Copilot**, **Claude Code**, **OpenAI Codex**, or any combination.
+   **VS Code Copilot**, **Copilot CLI**, **Claude Code**, **OpenAI Codex**, or any combination.
    Add another copy to watch providers separately. The settings also show the
    installed version.
 4. For quota readings, drag **Agent Watch > Usage** onto a key and choose
@@ -30,8 +30,8 @@ the reason. `+N` counts other requests. The timer starts when the plugin first
 sees a request; `2 RUN` means two other sessions are working. Choose **Pulse**,
 **Slow blink**, or **Steady** for the border.
 
-- **Tap** to bring the displayed request's app forward. Copilot uses VS Code.
-  For Claude Code and Codex, select the app you use on each key: Terminal
+- **Tap** to bring the displayed request's app forward. VS Code sessions use VS Code.
+  For Copilot CLI, Claude Code and Codex, select the app you use on each key: Terminal
   (default), iTerm2, Ghostty, VS Code or the provider's app. The sources don't identify a
   focusable chat or terminal tab, so select the session in the app. Agent Watch
   never attaches to a session, types a reply or grants permission.
@@ -53,15 +53,16 @@ unavailable. An unavailable source cannot keep an old alert pulsing.
 
 ### Status sources and privacy
 
-All sources are off until selected. Visible keys share one local check per
-enabled source every two seconds. Hiding the last key for a source stops its
-checks. The plugin keeps only session identifiers, status and timing in memory,
+All sources are off until selected. Visible keys share a local connection or
+check per enabled source. Hiding the last key for a source stops its checks.
+The plugin keeps only session and process identifiers, status and timing in memory,
 not prompts, titles, transcripts, or raw CLI output. It doesn't install hooks,
 change agent settings, send answers, or grant permission.
 
 | Source | Requirements and limits |
 | --- | --- |
 | VS Code Copilot | A running VS Code Agent Host supporting `code agent ps --json --log off`. Only Copilot sessions reported by the host are visible, not standalone Copilot CLI sessions. [InputNeeded](https://microsoft.github.io/agent-host-protocol/reference/session.html#sessionstatus) doesn't distinguish questions from approvals. A session leaving the active list clears the alert without assuming it succeeded. |
+| Copilot CLI | Requires the [optional hook file](#standalone-copilot-cli). When both Copilot sources report the same SDK session ID, the live VS Code reading wins on combined keys. |
 | Claude Code | A version supporting [`claude agents --json`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json). Uses live and background session status, including `waitingFor` when provided. |
 | OpenAI Codex | Threads loaded on the shared local [Codex app server](https://learn.chatgpt.com/docs/app-server#track-thread-status-changes). An active turn is working unless it explicitly reports `waitingOnApproval` (lock) or `waitingOnUserInput` (question). |
 
@@ -83,6 +84,31 @@ If a key says **OFFLINE**, check that the corresponding command works and
 that the app is running. In addition to the Stream Deck app's `PATH`, the
 plugin checks the standard VS Code application location, `~/.local/bin`,
 `/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
+
+### Standalone Copilot CLI
+
+Enable **Copilot CLI** on an Agent Status key and choose the terminal you use.
+This is independent of Copilot Usage. To opt in to [Copilot CLI hooks](https://docs.github.com/en/copilot/reference/hooks-reference),
+review the bundled `agent-watch.json`, then copy it into your personal hooks
+directory. It requires `node` 24 or later on the CLI's `PATH`. For the default
+Copilot home, after installing the plugin:
+
+```sh
+mkdir -p "$HOME/.copilot/hooks"
+cp -n "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/agent-watch.json" "$HOME/.copilot/hooks/agent-watch.json"
+```
+
+If you set `COPILOT_HOME`, use its `hooks` directory instead. Start a new
+session and check `/env` for the hooks. Only `permission_prompt` and
+`elicitation_dialog` notifications trigger alerts. A prompt or completed
+tool means work is underway; stopping or ending the turn clears the wait.
+The helper never makes permission decisions or writes model context.
+
+The helper forwards only status metadata through a private local socket.
+Only events received while a CLI key is visible are tracked; **IDLE** means
+no observed activity, not a guarantee the hooks are installed. A session is
+dropped when its process exits or after 15 minutes without another signal.
+To stop the hooks, remove only the `agent-watch.json` you copied.
 
 ## Usage
 

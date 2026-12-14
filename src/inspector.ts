@@ -1,5 +1,5 @@
 import type { RegistrationInfo } from "@elgato/streamdeck";
-import { claudeApps, codexApps, providers, type Settings } from "./status.ts";
+import { claudeApps, codexApps, providers, terminals, type Settings } from "./status.ts";
 import { copilotLimits, usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
 
 type KeySettings = Settings & UsageSettings;
@@ -17,8 +17,8 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const command = document.querySelector<HTMLTextAreaElement>("#command")!;
   command.onfocus = () => command.select();
   const motion = select("motion");
-  const focusApps = { claude: claudeApps, codex: codexApps };
-  const focusProviders = ["claude", "codex"] as const;
+  const focusApps = { cli: terminals, claude: claudeApps, codex: codexApps };
+  const focusProviders = ["cli", "claude", "codex"] as const;
   for (const provider of focusProviders) {
     for (const app of focusApps[provider]) select(`${provider}App`).add(new Option(app.label, app.id));
   }
@@ -117,10 +117,13 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
       }
     } else {
       if (!showFocus()) return;
+      const cliApp = terminals.find(option => option.id === select("cliApp").value);
       const claudeApp = claudeApps.find(option => option.id === select("claudeApp").value);
       const codexApp = codexApps.find(option => option.id === select("codexApp").value);
       next = {
         copilot: input("copilot").checked,
+        cli: input("cli").checked,
+        ...(cliApp && { cliApp: cliApp.id }),
         claude: input("claude").checked,
         codex: input("codex").checked,
         ...(claudeApp && { claudeApp: claudeApp.id }),
