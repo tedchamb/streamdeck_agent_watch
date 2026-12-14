@@ -7,12 +7,12 @@ import streamDeck, {
   type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
-import { watchCodex } from "./codex.ts";
+import { readCodexQuota, watchCodex } from "./codex.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
 import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
 import {
-  parseCopilotUsage, parseUsage, usageDefaults, usageError, usageFile,
+  parseCodexUsage, parseCopilotUsage, parseUsage, usageDefaults, usageError, usageFile,
   type UsageData, type UsageOptions, type UsageSettings, type UsageSnapshot,
 } from "./usage.ts";
 
@@ -124,32 +124,34 @@ function tick() {
 
 type UsageSource = { data: UsageData; next: number; delay: number; pending?: AbortController };
 const accounts = new Map<string, UsageSource>();
-const copilotInterval = 5 * 60_000;
+const quotaInterval = 5 * 60_000;
 const claudeInterval = 5_000;
 let usageTimer: NodeJS.Timeout | undefined;
 
 function readUsage(key: string, options: UsageOptions, source: UsageSource) {
   source.next = Infinity;
-  const copilot = options.provider === "copilot";
+  const accountQuery = options.provider === "copilot" || options.provider === "codex";
   function complete(data: UsageSnapshot | undefined) {
     if (accounts.get(key) !== source) return;
     delete source.pending;
     const now = Date.now();
     if (!data) {
       if (source.data !== "OFFLINE") {
-        streamDeck.logger.warn(copilot
+        streamDeck.logger.warn(options.provider === "codex"
+          ? "Cannot read Codex usage. Check the local app server and Codex sign-in."
+          : options.provider === "copilot"
           ? "Cannot read Copilot usage. Check that GitHub Copilot CLI is installed and signed in."
           : "Cannot read Claude usage. Check the status-line helper and account alias.");
       }
       source.data = "OFFLINE";
       source.next = now + source.delay;
-      source.delay = Math.min(copilot ? 15 * 60_000 : 60_000, source.delay * 2);
+      source.delay = Math.min(accountQuery ? 15 * 60_000 : 60_000, source.delay * 2);
       return;
     }
     source.data = data;
-    source.delay = copilot ? copilotInterval : claudeInterval;
+    source.delay = accountQuery ? quotaInterval : claudeInterval;
     source.next = now + source.delay;
-    if (copilot) {
+    if (accountQuery) {
       for (const limit of Object.values(data.rate_limits)) {
         const reset = limit.resets_at;
         if (reset !== undefined && reset * 1_000 > now) source.next = Math.min(source.next, reset * 1_000);
@@ -157,9 +159,15 @@ function readUsage(key: string, options: UsageOptions, source: UsageSource) {
     }
   }
 
-  if (copilot) {
+  if (accountQuery) {
     const controller = new AbortController();
     source.pending = controller;
+    if (options.provider === "codex") {
+      readCodexQuota(streamDeck.info.plugin.version, controller.signal, result => {
+        complete(parseCodexUsage(result, Date.now()));
+      });
+      return;
+    }
     // RPC errors can contain account information. Only report the fixed diagnostic above.
     void readCopilotQuota(path, controller.signal).then(
       result => complete(parseCopilotUsage(result, Date.now())),
@@ -192,11 +200,11 @@ function tickUsage() {
       draw(display, renderUsageKey(usageDefaults, "CHECKING", now));
       continue;
     }
-    const key = options.provider === "copilot" ? "copilot" : `claude:${options.account}`;
+    const key = options.provider === "claude" ? `claude:${options.account}` : options.provider;
     active.add(key);
     let source = accounts.get(key);
     if (!source) {
-      const delay = options.provider === "copilot" ? copilotInterval : claudeInterval;
+      const delay = options.provider === "claude" ? claudeInterval : quotaInterval;
       source = { data: "CHECKING", next: now, delay };
       accounts.set(key, source);
     }

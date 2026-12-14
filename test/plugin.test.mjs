@@ -248,6 +248,27 @@ test("Codex shares one passive connection, honors newer alerts and clears them o
   await closed;
 });
 
+test("both Codex Usage keys share one quota-only request without reading any threads", async t => {
+  const { home, send, image } = await startPlugin(t, "usage");
+  const server = await codexServer(t, home, (method, params) => {
+    assert.equal(method, "account/rateLimits/read");
+    assert.equal(params.excludeResetCreditDetails, true);
+    return { rateLimitsByLimitId: { codex: {
+      primary: { windowDurationMins: 10_080, usedPercent: 62 },
+      secondary: { windowDurationMins: 300, usedPercent: 79 },
+    } }, accountId: "private-test-marker" };
+  });
+  send("willAppear", "short", { provider: "codex" });
+  assert.match(await image("short", />79%</), />CODEX 5H</);
+  send("willAppear", "long", { provider: "codex", window: "seven_day", remaining: true });
+  const week = await image("long", />38%</);
+  assert.match(week, />CODEX 7D</);
+  assert.match(week, />LEFT</);
+  assert.doesNotMatch(week, /stroke-opacity/);
+  assert.deepEqual(server.calls, ["initialize", "initialized", "account/rateLimits/read"]);
+  assert.equal(server.connections(), 1);
+});
+
 test("packaged status-line helper and independent Usage keys share only the selected account's limits", async t => {
   const { home, cwd, send, image } = await startPlugin(t, "usage");
   const helper = join(cwd, "bin", "claude-usage.js");

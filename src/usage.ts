@@ -13,7 +13,7 @@ export type UsageSnapshot = { observedAt: number; rate_limits: Partial<Record<Wi
 export type UsageData = UsageSnapshot | "CHECKING" | "OFFLINE";
 
 export type UsageOptions = {
-  provider: "off" | "claude" | "copilot";
+  provider: "off" | "claude" | "copilot" | "codex";
   account: string;
   window: Window;
   copilotLimit: CopilotLimit;
@@ -37,8 +37,8 @@ export function usageError(options: UsageOptions) {
   if (options.provider === "claude" && !validAccount(options.account)) {
     return "Use a short account alias: a-z, 0-9, - or _, starting with a letter or number.";
   }
-  if (!["off", "claude", "copilot"].includes(options.provider) || typeof options.remaining !== "boolean" ||
-    (options.provider === "claude" && !windows.includes(options.window)) ||
+  if (!["off", "claude", "copilot", "codex"].includes(options.provider) || typeof options.remaining !== "boolean" ||
+    ((options.provider === "claude" || options.provider === "codex") && !windows.includes(options.window)) ||
     (options.provider === "copilot" && !copilotLimits.some(limit => limit.id === options.copilotLimit))) {
     return "Reselect the provider, limit and display mode.";
   }
@@ -112,6 +112,25 @@ export function parseCopilotUsage(input: unknown, observedAt: number): UsageSnap
     result.rate_limits[id] = limit;
   }
   return result;
+}
+
+export function parseCodexUsage(input: unknown, observedAt: number): UsageSnapshot | undefined {
+  if (!isRecord(input)) return undefined;
+  const buckets = input.rateLimitsByLimitId;
+  if (buckets != null && !isRecord(buckets)) return undefined;
+  const bucket = buckets == null ? input.rateLimits : buckets.codex;
+  if (!isRecord(bucket) && buckets == null) return undefined;
+  if (!isRecord(bucket) || (bucket.limitId != null && bucket.limitId !== "codex")) return { observedAt, rate_limits: {} };
+
+  // The primary and secondary positions don't imply a duration, and either may be absent.
+  const limits: Partial<Record<Window, unknown>> = {};
+  for (const limit of [bucket.primary, bucket.secondary]) {
+    if (!isRecord(limit) || limit.unlimited === true) continue;
+    const { windowDurationMins, usedPercent, resetsAt } = limit;
+    const window = windowDurationMins === 300 ? "five_hour" : windowDurationMins === 10_080 ? "seven_day" : undefined;
+    if (window) limits[window] = { used_percentage: usedPercent, resets_at: resetsAt };
+  }
+  return parseUsage({ rate_limits: limits }, observedAt);
 }
 
 export function usageReading(data: UsageData, window: Window | CopilotLimit, now: number) {

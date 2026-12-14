@@ -75,7 +75,7 @@ const usageLabels = {
 export function renderUsageKey(options: UsageOptions, data: UsageData, now: number) {
   if (options.provider === "off") return key("USAGE", text("%", 97, 72), "SET UP", blue);
   const limit = options.provider === "copilot" ? options.copilotLimit : options.window;
-  const label = usageLabels[limit];
+  const label = options.provider === "codex" ? (options.window === "five_hour" ? "CODEX 5H" : "CODEX 7D") : usageLabels[limit];
   const reading = usageReading(data, limit, now);
   if (typeof reading === "string") {
     return key(label, text(reading, 87, reading.length > 5 ? 23 : 36), "USAGE", gray);

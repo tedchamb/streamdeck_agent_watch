@@ -7,18 +7,27 @@ import { isRecord } from "./status.ts";
 
 type Thread = { id: string; status: unknown };
 type Report = (threads: Thread[] | undefined) => void;
+type Task = { kind: "status"; report: Report } | { kind: "usage"; report: (result: unknown) => void };
 
 export function watchCodex(version: string, signal: AbortSignal, report: Report) {
+  openCodex(version, signal, { kind: "status", report });
+}
+
+export function readCodexQuota(version: string, signal: AbortSignal, report: (result: unknown) => void) {
+  openCodex(version, signal, { kind: "usage", report });
+}
+
+function openCodex(version: string, signal: AbortSignal, task: Task) {
   const home = process.env.CODEX_HOME || join(homedir(), ".codex");
   // Codex can publish a symlink when the advertised path exceeds macOS's socket path limit.
   realpath(join(home, "app-server-control", "app-server-control.sock"), (error, path) => {
     if (signal.aborted) return;
-    if (error) return report(undefined);
-    observe(path, version, signal, report);
+    if (error) return task.report(undefined);
+    observe(path, version, signal, task);
   });
 }
 
-function observe(path: string, version: string, signal: AbortSignal, report: Report) {
+function observe(path: string, version: string, signal: AbortSignal, task: Task) {
   const socket = new WebSocket("ws+unix:///codex:/", {
     createConnection: () => connect({ path }), handshakeTimeout: 2_500, perMessageDeflate: false,
   });
@@ -29,13 +38,17 @@ function observe(path: string, version: string, signal: AbortSignal, report: Rep
   let timer = setTimeout(stop, 2_500);
   let changed = new Set<string>();
 
-  function stop() {
-    if (closed) return;
+  function close() {
     closed = true;
     clearTimeout(timer);
     signal.removeEventListener("abort", stop);
     socket.terminate();
-    if (!signal.aborted) report(undefined);
+  }
+
+  function stop() {
+    if (closed) return;
+    close();
+    if (!signal.aborted) task.report(undefined);
   }
 
   function request(method: string, params: object, receive: (result: unknown) => void) {
@@ -57,7 +70,7 @@ function observe(path: string, version: string, signal: AbortSignal, report: Rep
     const cursors = new Set<string>();
     function finish() {
       clearTimeout(timer);
-      report([...threads.values()]);
+      if (task.kind === "status") task.report([...threads.values()]);
       timer = setTimeout(refresh, 2_000);
     }
     function page(result: unknown) {
@@ -103,6 +116,15 @@ function observe(path: string, version: string, signal: AbortSignal, report: Rep
     }, result => {
       if (!isRecord(result)) return stop();
       socket.send(JSON.stringify({ method: "initialized" }));
+      if (task.kind === "usage") {
+        clearTimeout(timer);
+        timer = setTimeout(stop, 15_000);
+        request("account/rateLimits/read", { excludeResetCreditDetails: true }, result => {
+          close();
+          task.report(result);
+        });
+        return;
+      }
       refresh();
     });
   });
@@ -117,13 +139,14 @@ function observe(path: string, version: string, signal: AbortSignal, report: Rep
     }
     if (!isRecord(message)) return stop();
     if ("method" in message) {
-      if ("id" in message || (message.method !== "thread/status/changed" && message.method !== "thread/closed")) return;
+      if (task.kind !== "status" || "id" in message ||
+        (message.method !== "thread/status/changed" && message.method !== "thread/closed")) return;
       const { params } = message;
       if (!isRecord(params) || typeof params.threadId !== "string" || !params.threadId) return stop();
       changed.add(params.threadId);
       if (message.method === "thread/closed") threads.delete(params.threadId);
       else update(params.threadId, params.status);
-      report([...threads.values()]);
+      task.report([...threads.values()]);
     } else if (typeof message.id === "number") {
       const receive = pending.get(message.id);
       pending.delete(message.id);

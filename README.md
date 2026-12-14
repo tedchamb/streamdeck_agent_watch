@@ -1,7 +1,7 @@
 # Agent Watch
 
 A macOS Stream Deck plugin that shows which coding agents are working, which
-need you, and how much of your Copilot and Claude allowances you've used.
+need you, and how much of your Copilot, Claude and Codex allowances you've used.
 Only explicit requests for human input pulse.
 
 ## Install and use
@@ -18,7 +18,8 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
    Add another copy to watch providers separately. The settings also show the
    installed version.
 4. For quota readings, drag **Agent Watch > Usage** onto a key and choose
-   [GitHub Copilot](#copilot-usage-setup) or [Claude Code](#claude-usage-setup).
+   [GitHub Copilot](#copilot-usage-setup), [Claude Code](#claude-usage-setup)
+   or [OpenAI Codex](#codex-usage-setup).
    Add a copy for each limit you want to see.
 
 ## Agent Status
@@ -93,7 +94,7 @@ thresholds (initially 75% and 90%) are per key and never blink.
 
 | Key | Meaning |
 | --- | --- |
-| **OFFLINE** | The source couldn't be read. Check the Copilot CLI sign-in or the Claude helper and alias. |
+| **OFFLINE** | The source couldn't be read. Check the Copilot CLI sign-in, Claude helper and alias, or Codex server and sign-in. |
 | **N/A** | The provider didn't report a usable finite allowance for this limit. This is not a zero reading. |
 | **STALE** | The reset time passed or the last reading is at least 15 minutes old. The key waits for a fresh reading rather than assuming a reset to zero. |
 
@@ -121,6 +122,20 @@ disabling the last Copilot Usage key cancels the query and clears the in-memory
 readings. The CLI may contact GitHub for the quota. Agent Watch doesn't open
 a chat, send a prompt, ask for a token, or save the account response to disk.
 If the CLI doesn't support this RPC, the key shows **OFFLINE**.
+
+### Codex usage setup
+
+Choose **OpenAI Codex** on two **Usage** keys, then select **5 hours** and
+**Weekly (7 days)**. Use a signed-in shared local Codex server as described
+under [Status sources](#status-sources-and-privacy). The status key is not
+required. Codex may contact its service to read your account's [rate
+limits](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt).
+
+Only the Codex allowance is shown, not ordinary ChatGPT chats, credit balances,
+or model-specific buckets. Windows are matched by duration (300 or 10,080
+minutes), not by position. Either may be **N/A**. Visible keys share one
+`account/rateLimits/read` request every five minutes and at the next reported
+reset, with backoff on errors. A Usage key alone does not list threads.
 
 ### Claude usage setup
 

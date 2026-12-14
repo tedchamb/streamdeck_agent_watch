@@ -66,6 +66,7 @@
         <option value="off">Off</option>
         <option value="copilot">GitHub Copilot</option>
         <option value="claude">Claude Code</option>
+        <option value="codex">OpenAI Codex</option>
       </select>
     </div>
     <div id="copilotUsage" hidden>
@@ -74,8 +75,8 @@
         <select id="copilotLimit" aria-describedby="copilotHint"></select>
       </div>
     </div>
-    <div id="claudeUsage" hidden>
-      <div class="row">
+    <div id="windowUsage" hidden>
+      <div class="row" id="claudeUsage" hidden>
         <label class="label" for="account">Account</label>
         <input id="account" type="text" maxlength="32" placeholder="default" spellcheck="false">
       </div>
@@ -109,6 +110,7 @@
       </div>
     </div>
     <p id="copilotHint" hidden>Uses the account signed in to GitHub Copilot CLI. Visible keys share a quota check every five minutes and at reset. N/A means the limit is unavailable or unlimited.</p>
+    <p id="codexHint" hidden>Uses the shared local Codex server's signed-in account. Keys share one check every five minutes and at reset. Unreported windows show N/A.</p>
     <details id="claudeSetup" hidden>
       <summary>Connect Claude Code</summary>
       <p>Use the same local alias on both keys, not your email. Run this command from your Claude status line with Node.js 24 or later:</p>
