@@ -1,11 +1,57 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderUsageKey } from "../src/key.ts";
-import { parseUsage, usageDefaults, usageError, usageReading } from "../src/usage.ts";
+import { parseCopilotUsage, parseUsage, usageDefaults, usageError, usageReading } from "../src/usage.ts";
 
 const now = 1_800_000_000_000;
 const options = { ...usageDefaults, provider: "claude" };
 const sample = rate_limits => parseUsage({ rate_limits }, now);
+
+test("Copilot prefers the reported percentage left, keeps account limits separate, and expires at the reported reset", () => {
+  const resetDate = new Date(now + 3_600_000).toISOString();
+  const data = parseCopilotUsage({ quotaSnapshots: {
+    premium_interactions: { remainingPercentage: 15, entitlementRequests: 200, usedRequests: 168, resetDate },
+    chat: { remainingPercentage: 100 },
+    completions: { usedRequests: 50, entitlementRequests: 50 },
+    other: { remainingPercentage: 99 },
+  } }, now);
+  const copilot = { ...usageDefaults, provider: "copilot" };
+  const premium = renderUsageKey(copilot, data, now);
+  assert.match(premium, />COPILOT PREM</);
+  assert.match(premium, />85%</);
+  assert.match(premium, />IN 1h 0m</);
+  assert.match(premium, /#ffcb54/);
+  assert.doesNotMatch(premium, /stroke-opacity|animate/);
+  const remaining = renderUsageKey({ ...copilot, remaining: true }, data, now);
+  assert.match(remaining, />15%</);
+  assert.match(remaining, />LEFT</);
+  assert.match(remaining, /#ffcb54/);
+  const chat = renderUsageKey({ ...copilot, copilotLimit: "chat" }, data, now);
+  assert.match(chat, />0%</);
+  assert.doesNotMatch(chat, />IN /);
+  assert.equal(usageReading(data, "completions", now).used_percentage, 100);
+  assert.equal(data.rate_limits.other, undefined);
+  const after = parseCopilotUsage({ quotaSnapshots: { chat: { remainingPercentage: 0, resetDate } } }, now + 3_600_000);
+  assert.equal(usageReading(after, "chat", now + 3_600_000), "STALE");
+});
+
+test("Copilot never turns missing, unlimited or invalid allowances into a percentage", () => {
+  const noQuota = { context_window: { used_percentage: 75 }, usedRequests: 1, entitlementRequests: 2 };
+  assert.equal(parseCopilotUsage(noQuota, now), undefined);
+  for (const invalid of [
+    undefined, { remainingPercentage: 0, isUnlimitedEntitlement: true },
+    { remainingPercentage: 100, entitlementRequests: -1 }, { usedRequests: 0, entitlementRequests: 0 },
+    { remainingPercentage: 101 }, { remainingPercentage: "20" }, { remainingPercentage: NaN },
+    { entitlementRequests: 10, usedRequests: -1 }, { remainingPercentage: 50, resetDate: "bad" },
+  ]) {
+    const data = parseCopilotUsage({ quotaSnapshots: {
+      premium_interactions: invalid, chat: { usedRequests: 1, entitlementRequests: 4 },
+    } }, now);
+    assert.equal(usageReading(data, "premium_interactions", now), "N/A");
+    assert.equal(usageReading(data, "chat", now).used_percentage, 25);
+  }
+  assert.ok(usageError({ ...usageDefaults, provider: "copilot", copilotLimit: "five_hour" }));
+});
 
 test("absent, unlimited and malformed windows are not 0% or context usage", () => {
   const contextOnly = parseUsage({ context_window: { used_percentage: 42 } }, now);

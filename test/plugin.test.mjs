@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { on, once } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -25,6 +26,19 @@ echo "$*" >> "$HOME/${command}.calls"
 cat "$HOME/${command}.json"
 `, { mode: 0o755 });
   }
+  const rpcModule = createRequire(import.meta.url).resolve("vscode-jsonrpc/node");
+  writeFileSync(join(bin, "copilot"), `#!${process.execPath}
+    const fs = require("node:fs");
+    const { createMessageConnection, ResponseError } = require(${JSON.stringify(rpcModule)});
+    const rpc = createMessageConnection(process.stdin, process.stdout);
+    rpc.onRequest((method, params) => {
+      fs.appendFileSync(process.env.HOME + "/copilot.calls", JSON.stringify({ method, params }) + "\\n");
+      const data = JSON.parse(fs.readFileSync(process.env.HOME + "/quota.json", "utf8"));
+      if (data.signedOut) throw new ResponseError(-32000, "private-test-marker");
+      return data;
+    });
+    rpc.listen();
+  `, { mode: 0o755 });
   const calls = command => readFileSync(join(home, `${command}.calls`), "utf8").trim().split("\n");
   const update = rows => writeFileSync(join(home, "claude.json"), JSON.stringify(rows));
   const busy = [{ sessionId: "a", status: "busy", name: "private-test-marker" }];
@@ -123,6 +137,7 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   const before = [calls("code"), calls("claude")];
   await delay(2_300);
   assert.deepEqual([calls("code"), calls("claude")], before);
+  assert.ok(!existsSync(join(home, "copilot.calls")));
 });
 
 test("packaged Agent Status keys focus only allowed apps, share snooze, and cancel a hidden key's hold", async t => {
@@ -204,5 +219,47 @@ test("packaged status-line helper and independent Usage keys share only the sele
   await image("short", />OFFLINE</);
   send("willDisappear", "short");
   send("willDisappear", "long");
+  assert.ok(!existsSync(join(home, "code.calls")) && !existsSync(join(home, "claude.calls")));
+  assert.ok(!existsSync(join(home, "copilot.calls")));
+});
+
+test("Copilot keys share one account RPC, refresh at reset, and never use Claude's cache", async t => {
+  const { home, cwd, send, image, calls } = await startPlugin(t, "usage");
+  const report = data => writeFileSync(join(home, "quota.json"), JSON.stringify(data));
+  const settings = { provider: "copilot" };
+  send("willAppear", "plan");
+  await image("plan", />SET UP</);
+  assert.ok(!existsSync(join(home, "copilot.calls")));
+  report({ quotaSnapshots: {
+    premium_interactions: { remainingPercentage: 20, resetDate: new Date(Date.now() + 6_000).toISOString() },
+    chat: { remainingPercentage: 37 },
+    completions: { usedRequests: 3, entitlementRequests: 4 },
+  }, account: "private-test-marker" });
+  send("didReceiveSettings", "plan", settings);
+  assert.match(await image("plan", />80%</), />COPILOT PREM</);
+  report({ quotaSnapshots: { premium_interactions: { remainingPercentage: 100 } } });
+  send("willAppear", "chat", { ...settings, copilotLimit: "chat", remaining: true });
+  assert.match(await image("chat", />37%</), />COPILOT CHAT</);
+  send("willAppear", "code", { ...settings, copilotLimit: "completions" });
+  assert.match(await image("code", />75%</), />COPILOT CODE</);
+  assert.deepEqual(calls("copilot").map(line => JSON.parse(line)), [{ method: "account.getQuota", params: {} }]);
+
+  execFileSync(process.execPath, [join(cwd, "bin", "claude-usage.js"), "copilot"], {
+    env: { HOME: home }, input: JSON.stringify({ rate_limits: { five_hour: { used_percentage: 19 } } }),
+  });
+  send("willAppear", "claude", { provider: "claude", account: "copilot" });
+  assert.match(await image("claude", />19%</), />CLAUDE 5H</);
+  await image("plan", />0%</);
+  await image("chat", />N\/A</);
+  await image("code", />N\/A</);
+  assert.equal(calls("copilot").length, 2);
+  send("willDisappear", "plan");
+  send("willDisappear", "code");
+  send("didReceiveSettings", "chat", { provider: "off" });
+  await image("chat", />SET UP</);
+  report({ signedOut: true });
+  send("didReceiveSettings", "chat", settings);
+  assert.doesNotMatch(await image("chat", />OFFLINE</), /%/);
+  assert.equal(calls("copilot").length, 3);
   assert.ok(!existsSync(join(home, "code.calls")) && !existsSync(join(home, "claude.calls")));
 });

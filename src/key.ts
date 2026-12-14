@@ -67,10 +67,16 @@ export function renderAttention(view: ReturnType<typeof attentionView>, now: num
   return key(label, '<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>', "IDLE", gray);
 }
 
+const usageLabels = {
+  five_hour: "CLAUDE 5H", seven_day: "CLAUDE 7D",
+  premium_interactions: "COPILOT PREM", chat: "COPILOT CHAT", completions: "COPILOT CODE",
+};
+
 export function renderUsageKey(options: UsageOptions, data: UsageData, now: number) {
   if (options.provider === "off") return key("USAGE", text("%", 97, 72), "SET UP", blue);
-  const label = options.window === "five_hour" ? "CLAUDE 5H" : "CLAUDE 7D";
-  const reading = usageReading(data, options.window, now);
+  const limit = options.provider === "copilot" ? options.copilotLimit : options.window;
+  const label = usageLabels[limit];
+  const reading = usageReading(data, limit, now);
   if (typeof reading === "string") {
     return key(label, text(reading, 87, reading.length > 5 ? 23 : 36), "USAGE", gray);
   }

@@ -4,8 +4,8 @@
   "Name": "Agent Watch",
   "Category": "Agent Watch",
   "Author": "tedchamb",
-  "Description": "Watch VS Code Copilot and Claude Code activity, input requests and Claude subscription limits on your Mac.",
-  "Version": "0.3.2.0",
+  "Description": "Watch Copilot and Claude Code activity, input requests and account usage on your Mac.",
+  "Version": "0.4.0.0",
   "Icon": "imgs/plugin",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
@@ -46,7 +46,7 @@
     {
       "UUID": "com.tedchamb.agent-watch.usage",
       "Name": "Usage",
-      "Tooltip": "Track a 5-hour or weekly Claude Code limit and its reset time.",
+      "Tooltip": "Track a GitHub Copilot account quota or a Claude Code 5-hour or weekly limit and its reset time.",
       "Icon": "imgs/usage",
       "Controllers": [
         "Keypad"

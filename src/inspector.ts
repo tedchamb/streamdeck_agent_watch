@@ -1,6 +1,6 @@
 import type { RegistrationInfo } from "@elgato/streamdeck";
 import { claudeApps, type Settings } from "./status.ts";
-import { usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
+import { copilotLimits, usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
 
 type KeySettings = Settings & UsageSettings;
 
@@ -20,13 +20,19 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const claudeApp = select("claudeApp");
   const claudeFocus = document.querySelector<HTMLElement>("#claudeFocus")!;
   for (const app of claudeApps) claudeApp.add(new Option(app.label, app.id));
+  const copilotLimit = select("copilotLimit");
+  for (const limit of copilotLimits) copilotLimit.add(new Option(limit.name, limit.id));
   const defaultMotion = matchMedia("(prefers-reduced-motion: reduce)").matches ? "steady" : "pulse";
   const socket = new WebSocket(`ws://127.0.0.1:${port}`);
 
   function validate(options: UsageOptions) {
+    document.querySelector<HTMLElement>("#claudeUsage")!.hidden = options.provider !== "claude";
+    document.querySelector<HTMLElement>("#claudeSetup")!.hidden = options.provider !== "claude";
+    document.querySelector<HTMLElement>("#copilotUsage")!.hidden = options.provider !== "copilot";
+    document.querySelector<HTMLElement>("#copilotHint")!.hidden = options.provider !== "copilot";
     const problem = usageError(options);
     error.textContent = problem ?? "";
-    command.value = problem ? "" : `node "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/claude-usage.js" ${options.account}`;
+    command.value = problem || options.provider !== "claude" ? "" : `node "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/claude-usage.js" ${options.account}`;
     return !problem;
   }
 
@@ -44,6 +50,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
     }
     const options = { ...usageDefaults, ...settings };
     select("provider").value = options.provider;
+    copilotLimit.value = options.copilotLimit;
     input("account").value = options.account;
     select("window").value = options.window;
     select("display").value = options.remaining ? "remaining" : "used";
@@ -68,8 +75,15 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   controls.onchange = () => {
     let next: KeySettings;
     if (usage) {
+      const provider = select("provider").value;
+      const limit = copilotLimits.find(option => option.id === copilotLimit.value);
+      if (provider === "copilot" && !limit) {
+        error.textContent = "Select a Copilot limit.";
+        return;
+      }
       const options: UsageOptions = {
-        provider: select("provider").value === "claude" ? "claude" : "off",
+        provider: provider === "copilot" || provider === "claude" ? provider : "off",
+        copilotLimit: limit?.id ?? usageDefaults.copilotLimit,
         account: input("account").value,
         window: select("window").value === "seven_day" ? "seven_day" : "five_hour",
         remaining: select("display").value === "remaining",
@@ -80,7 +94,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
       };
       if (validate(options)) {
         next = options;
-      } else if (options.provider === "off" && saved.provider === "claude") {
+      } else if (options.provider === "off" && saved.provider !== "off") {
         // Invalid edits must never prevent opting out.
         next = { ...saved, provider: "off" };
         show(next);

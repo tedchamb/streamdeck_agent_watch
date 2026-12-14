@@ -1,8 +1,8 @@
 # Agent Watch
 
 A macOS Stream Deck plugin that shows which coding agents are working, which
-need you, and how much of your Claude subscription limits you've used. Only
-explicit requests for human input pulse.
+need you, and how much of your Copilot and Claude allowances you've used.
+Only explicit requests for human input pulse.
 
 ## Install and use
 
@@ -16,8 +16,9 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
 3. Drag **Agent Watch > Agent Status** onto a key. In the key settings, enable
    **VS Code Copilot**, **Claude Code**, or both. Add another copy to watch
    providers separately. The settings also show the installed version.
-4. For quota readings, add **Agent Watch > Usage** twice and follow
-   [Claude usage setup](#claude-usage-setup) below.
+4. For quota readings, drag **Agent Watch > Usage** onto a key and choose
+   [GitHub Copilot](#copilot-usage-setup) or [Claude Code](#claude-usage-setup).
+   Add a copy for each limit you want to see.
 
 ## Agent Status
 
@@ -66,14 +67,49 @@ that the app is running. In addition to the Stream Deck app's `PATH`, the
 plugin checks the standard VS Code application location, `~/.local/bin`,
 `/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
 
-## Claude usage setup
+## Usage
 
-Each **Usage** key displays one subscription limit. Choose **Claude Code** on
-both keys, then pick **5 hours** on one and **Weekly (7 days)** on the other.
+Each **Usage** key displays one account limit. The provider is off by default.
 **USED** and **LEFT** apply to both the percentage and the bar. **IN** shows
-the time to reset. Colors always follow **percent used**, even when showing
-what's left. Warning and critical colors and thresholds (initially 75% and
-90%) are per key and never blink.
+the time to reset when the provider reports it. Colors always follow **percent
+used**, even when showing what's left. Warning and critical colors and
+thresholds (initially 75% and 90%) are per key and never blink.
+
+| Key | Meaning |
+| --- | --- |
+| **OFFLINE** | The source couldn't be read. Check the Copilot CLI sign-in or the Claude helper and alias. |
+| **N/A** | The provider didn't report a usable finite allowance for this limit. This is not a zero reading. |
+| **STALE** | The reset time passed or the last reading is at least 15 minutes old. The key waits for a fresh reading rather than assuming a reset to zero. |
+
+### Copilot usage setup
+
+1. Install [GitHub Copilot CLI](https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli)
+   and sign in with `copilot login`. This is separate from **Agent Status**,
+   which watches VS Code. The CLI account can differ from the VS Code account.
+2. In **Usage**, choose **GitHub Copilot** and a **Limit**: **Premium
+   interactions** (`PREM`), **Chat** (`CHAT`) or **Code completions** (`CODE`).
+   Not every plan has a finite allowance for every limit.
+
+Agent Watch asks the installed CLI for the active account's
+[quota snapshots](https://docs.github.com/en/copilot/how-tos/copilot-sdk/features/usage-and-billing#account-quota-and-premium-interactions)
+using the SDK's `account.getQuota` RPC over standard input and output. It uses
+the percentage left, or the reported used and included requests if the
+percentage is missing. The bar stops at 100% of the included allowance. The
+reset time comes from the plan, including monthly resets when supplied.
+The key does not treat session spending, context usage, or the CLI's short-term
+rate limits as account allowances.
+
+Visible Copilot keys share one query every five minutes and refresh at a
+reported reset. Failed queries back off to at most 15 minutes. Hiding or
+disabling the last Copilot Usage key cancels the query and clears the in-memory
+readings. The CLI may contact GitHub for the quota. Agent Watch doesn't open
+a chat, send a prompt, ask for a token, or save the account response to disk.
+If the CLI doesn't support this RPC, the key shows **OFFLINE**.
+
+### Claude usage setup
+
+For side-by-side limits choose **Claude Code** on two keys, then pick
+**5 hours** on one and **Weekly (7 days)** on the other.
 
 The source is Claude Code's [status-line data](https://code.claude.com/docs/en/statusline#rate-limit-usage),
 not the model context window, API throughput or token counts. Claude Code can
@@ -116,12 +152,6 @@ It runs on status-line events, not on a Stream Deck timer. Visible keys share
 one local read per alias about every five seconds and back off on errors.
 To stop collection, remove the helper call from the status line; switching
 off the keys stops reads, not Claude's status-line events.
-
-| Key | Meaning |
-| --- | --- |
-| **OFFLINE** | The snapshot is missing or unreadable. Check the alias and helper setup. |
-| **N/A** | Claude didn't report that window. This is not a zero reading. |
-| **STALE** | The reset time passed or the last reading is at least 15 minutes old. Wait for a fresh reading; the key never assumes a reset to zero. |
 
 The status line doesn't report sign-out separately. If updates stop after
 sign-out, the previous reading expires normally.
