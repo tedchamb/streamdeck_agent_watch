@@ -1,4 +1,4 @@
-import { providers, summarize, type Cursor, type Provider, type Readings, type Settings } from "./status.ts";
+import { projectName, providers, summarize, type Cursor, type Provider, type Readings, type Settings } from "./status.ts";
 import { resetIn, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
 
 const amber = "#ffcb54";
@@ -11,7 +11,8 @@ function providerLabel(provider: Provider) {
 }
 
 function text(label: string, y: number, size: number) {
-  return `<text x="72" y="${y}" font-size="${size}">${label}</text>`;
+  const escaped = label.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return `<text x="72" y="${y}" font-size="${size}">${escaped}</text>`;
 }
 
 function key(label: string, symbol: string, caption: string, color: string, opacity?: number | "snoozed") {
@@ -40,9 +41,13 @@ function borderOpacity(motion: Settings["motion"], now: number) {
 
 export function attentionView(settings: Settings, readings: Readings, now: number, cursor?: Cursor) {
   const selected = providers.filter(provider => settings[provider] === true);
-  const summary = summarize(selected, readings, now, cursor);
+  const filter = typeof settings.projectFilter === "string" ? settings.projectFilter.trim() : "";
+  const summary = summarize(selected, readings, now, cursor, filter);
+  const alias = filter && projectName(settings.projectAlias);
+  const name = settings.showProject === true ? alias || summary.project || projectName(filter) : undefined;
+  const project = name && Array.from(name).slice(0, 10).join("");
   const label = selected.length === 1 ? providerLabel(selected[0]!) : "AGENTS";
-  return { ...summary, label, providerCount: selected.length, motion: settings.motion };
+  return { ...summary, project, label, providerCount: selected.length, motion: settings.motion };
 }
 
 export function renderKey(settings: Settings, readings: Readings, now: number, summary = false) {
@@ -55,27 +60,29 @@ export function renderAttention(view: ReturnType<typeof attentionView>, now: num
   const count = working > 99 ? "99+" : String(working);
   const border = !first ? undefined : first.snoozedUntil > now ? "snoozed" : borderOpacity(view.motion, now);
   if (summary && (pending || working || (!checking && offline < view.providerCount))) {
-    const target = first ? providerLabel(first.provider) + (position ? ` ${position}` : "") : "";
-    const detail = target || (failed ? "FAILED" : offline ? `${offline} OFFLINE` : checking ? "CHECKING" : finished ? "DONE" : "");
+    const target = first ? (view.project || providerLabel(first.provider)) + (position ? ` ${position}` : "") : "";
+    const detail = target || (failed ? "FAILED" : offline ? `${offline} OFFLINE` : checking ? "CHECKING" : finished ? "DONE" : view.project || "");
     const color = first ? amber : failed ? "#ff777b" : working ? blue : finished ? "#65ebac" : gray;
     const total = text(pending > 99 ? "99+" : String(pending), 87, 64);
-    return key(first ? "NEEDS YOU" : "WAITING", total + text(detail, 105, 13), `${count} WORKING`, color, border);
+    return key(first ? "NEEDS YOU" : "WAITING", total + text(detail, 105, detail.length > 12 ? 10 : 12), `${count} WORKING`, color, border);
   }
+  const withProject = (symbol: string) => view.project
+    ? `<g transform="translate(12 3) scale(0.83)">${symbol}</g>${text(view.project, 105, 12)}` : symbol;
   if (first) {
     const more = position ? ` ${position}` : pending > 1 ? ` +${pending - 1}` : "";
     const symbol = first.reason === "approval" ? lock : first.reason === "question" ? text("?", 103, 88)
       : text("NEEDS", 69, 30) + text("YOU", 100, 30);
     const caption = elapsed(now - first.since) + (working ? `  ${count} RUN` : "");
-    return key(providerLabel(first.provider) + more, symbol, caption, amber, border);
+    return key(providerLabel(first.provider) + more, withProject(symbol), caption, amber, border);
   }
   if (failed) return key(label, text("X", 101, 78), working ? `${count} WORKING` : "FAILED", "#ff777b");
-  if (working) return key(offline ? "WORKING" : label, text(count, 103, working > 9 ? 66 : 86),
+  if (working) return key(offline ? "WORKING" : label, withProject(text(count, 103, working > 9 ? 66 : 86)),
     offline ? `${offline} OFFLINE` : "WORKING", blue);
   if (checking) return key(label, text("...", 87, 58), "CHECKING", gray);
   if (offline) return key(label, '<path d="M47 72h50" stroke="#a1acb7" stroke-width="8"/>',
     offline === view.providerCount ? "OFFLINE" : `${offline} OFFLINE`, gray);
   if (finished) return key(label, '<path d="M39 72l22 22 45-46" stroke="#65ebac" stroke-width="10" fill="none"/>', "DONE", "#65ebac");
-  return key(label, '<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>', "IDLE", gray);
+  return key(label, withProject('<circle cx="72" cy="72" r="24" stroke="#a1acb7" stroke-width="7" fill="none"/>'), "IDLE", gray);
 }
 
 const usageLabels = {
@@ -94,7 +101,7 @@ export function renderUsageKey(options: UsageOptions, data: UsageData, now: numb
   const used = reading.used_percentage;
   const value = options.remaining ? 100 - used : used;
   const color = used >= options.critical ? options.criticalColor : used >= options.warning ? options.warningColor : blue;
-  const percent = value > 0 && value < 1 ? "&lt;1%" : value > 99 && value < 100 ? "&gt;99%" : `${Math.round(value)}%`;
+  const percent = value > 0 && value < 1 ? "<1%" : value > 99 && value < 100 ? ">99%" : `${Math.round(value)}%`;
   const bar = `<rect x="12" y="99" width="120" height="8" rx="4" fill="#303943"/>
     <rect x="12" y="99" width="${(1.2 * value).toFixed(2)}" height="8" rx="4"/>`;
   const mode = options.remaining ? "LEFT" : "USED";

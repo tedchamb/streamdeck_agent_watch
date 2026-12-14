@@ -17,6 +17,9 @@ export type Settings = {
   claudeApp?: typeof claudeApps[number]["id"];
   codex?: boolean;
   codexApp?: typeof codexApps[number]["id"];
+  projectFilter?: string;
+  showProject?: boolean;
+  projectAlias?: string;
   motion?: "pulse" | "blink" | "steady";
 };
 
@@ -42,11 +45,29 @@ export type Wait = {
 };
 export type Cursor = { oldest: Wait; request: Wait };
 type Session = Wait | { state: Exclude<Activity, Reason>; since: number };
-export type Snapshot = { at: number; offline: boolean; sessions: Map<string, Session> };
+export type Snapshot = { at: number; offline: boolean; sessions: Map<string, Session>; projects: Map<string, string> };
 export type Readings = Partial<Record<Provider, Snapshot>>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+// Only the final folder component is eligible for matching or display.
+export function projectName(value: unknown): string | undefined {
+  if (typeof value !== "string" || !value) return undefined;
+  let path = value;
+  if (/^[a-z][a-z\d+.-]*:\/\//i.test(path)) {
+    if (!URL.canParse(path)) return undefined;
+    try {
+      path = decodeURIComponent(new URL(path).pathname);
+    } catch (error) {
+      if (!(error instanceof URIError)) throw error;
+      return undefined;
+    }
+  }
+  const name = path.replace(/[/\\]+$/, "").split(/[/\\]/).at(-1)?.trim().normalize();
+  if (!name || name === "." || name === ".." || name.length > 255 || /[\p{Cc}\p{Cf}\p{Cs}]/u.test(name)) return undefined;
+  return name;
 }
 
 function waiting(state: Activity): state is Reason {
@@ -91,16 +112,18 @@ function codexState(status: unknown): Activity | undefined {
   return "working";
 }
 
-export function snapshot(provider: Provider, rows: unknown, at: number, previous?: Snapshot): Snapshot {
-  const result: Snapshot = { at, sessions: new Map(), offline: false };
+export function snapshot(provider: Provider, rows: unknown, at: number, previous?: Snapshot, projects = false): Snapshot {
+  const result: Snapshot = { at, sessions: new Map(), offline: false, projects: new Map() };
   if (!Array.isArray(rows)) return { ...result, offline: true };
   const prior = previous && at - previous.at < staleAfterMs ? previous.sessions : undefined;
 
-  function add(id: unknown, state: Activity | undefined) {
+  function add(id: unknown, state: Activity | undefined, project?: unknown) {
     if (typeof id !== "string" || !id || !state) {
       result.offline = true;
       return;
     }
+    const name = projects && projectName(project);
+    if (name) result.projects.set(id, name);
     const duplicate = result.sessions.get(id);
     if (duplicate?.state === "waiting") return;
     const last = prior?.get(id);
@@ -127,7 +150,9 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
       result.offline = true;
     } else if (!(flags & archived)) {
       const id = typeof row.resource === "string" ? row.resource.replace(/^(github[.-]?)?copilot([.-]?cli)?:\/+/i, "") : undefined;
-      add(id, copilotState(flags));
+      const project = isRecord(row.project) ? row.project : undefined;
+      const folder = Array.isArray(row.workingDirectories) ? row.workingDirectories[0] : undefined;
+      add(id, copilotState(flags), project?.displayName ?? project?.uri ?? folder);
     }
   }
 
@@ -143,23 +168,25 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
     } else if (!isRecord(row)) {
       result.offline = true;
     } else if (provider === "codex") {
-      if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status));
+      if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status), row.project);
     } else if (provider === "cli") {
       const state = row.state;
       if (state === "working" || state === "idle" || state === "question" || state === "approval" ||
-        state === "failed" || state === "done") add(row.id, state);
+        state === "failed" || state === "done") add(row.id, state, row.project);
       else result.offline = true;
     } else if (row.state !== "stopped") {
       const processId = Number.isInteger(row.pid) && typeof row.startedAt === "number"
         ? `${row.pid}:${row.startedAt}` : undefined;
-      add(row.sessionId ?? row.id ?? processId, claudeState(row));
+      add(row.sessionId ?? row.id ?? processId, claudeState(row), row.cwd);
     }
   }
   return result;
 }
 
-export function summarize(selected: Provider[], readings: Readings, now: number, cursor?: Cursor) {
+export function summarize(selected: Provider[], readings: Readings, now: number, cursor?: Cursor, projectFilter?: string) {
   const waits: Wait[] = [];
+  const filter = projectFilter?.trim().normalize().toLowerCase();
+  let workingProject: string | undefined;
   let working = 0, offline = 0;
   let checking = false, failed = false, finished = false;
   for (const provider of selected) {
@@ -177,9 +204,14 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
       // The live host is authoritative when hooks report the same Copilot SDK session.
       if (provider === "cli" && selected.includes("copilot") && readings.copilot &&
         now - readings.copilot.at < staleAfterMs && readings.copilot.sessions.has(id)) continue;
+      const project = source.projects.get(id);
+      if (filter && project?.toLowerCase() !== filter) continue;
       if (session.state === "waiting") waits.push(session);
-      else if (session.state === "working") working++;
-      else if (session.state === "failed") failed = true;
+      else if (session.state === "working") {
+        if (!working) workingProject = project;
+        else if (workingProject !== project) workingProject = undefined;
+        working++;
+      } else if (session.state === "failed") failed = true;
       else if (session.state === "done" && now - session.since < 5_000) finished = true;
     }
   }
@@ -194,5 +226,6 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
   const request = choices[index + 1] ?? oldest;
   const next = oldest && request && { oldest, request };
   const position = index >= 0 && choices.length > 1 ? `${index + 1}/${choices.length}` : undefined;
-  return { first, current, next, position, pending: waits.length, working, offline, checking, failed, finished };
+  const project = first ? readings[first.provider]?.projects.get(first.id) : workingProject;
+  return { first, current, next, position, project, pending: waits.length, working, offline, checking, failed, finished };
 }

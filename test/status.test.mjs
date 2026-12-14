@@ -19,6 +19,46 @@ function makeKey(settings, readings) {
   return { opened, render, down, up, tap() { down(); up(); } };
 }
 
+test("project matching uses only folder names, not paths, titles or unconfirmed metadata", () => {
+  const rows = [
+    { ...session("a", 24), project: { displayName: "Frontend" } },
+    { ...session("b", 8), workingDirectories: ["file:///hidden/App%20Code/"] },
+    { ...session("c", 8), title: "Frontend" },
+  ];
+  assert.equal(snapshot("copilot", rows, 100).projects.size, 0);
+  const readings = {
+    copilot: snapshot("copilot", rows, 100, undefined, true),
+    claude: snapshot("claude", [{ ...question, cwd: "/hidden/FRONTEND" }], 101, undefined, true),
+  };
+  assert.deepEqual([...readings.copilot.projects.values()], ["Frontend", "App Code"]);
+  const filtered = summarize(["copilot", "claude"], readings, 200, undefined, "frontend");
+  assert.equal(filtered.pending, 2);
+  assert.equal(filtered.working, 0);
+  assert.doesNotMatch(renderKey(both, readings, 200), /Frontend|hidden/);
+  const shown = renderKey({ ...both, projectFilter: "frontend", showProject: true, projectAlias: "A&B<ui>" }, readings, 200);
+  assert.match(shown, />A&amp;B&lt;ui&gt;</);
+  assert.doesNotMatch(shown, /Frontend|hidden/);
+});
+
+test("a project filter limits focus and snooze without silencing a different project", t => {
+  t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1000 });
+  const readings = {
+    copilot: snapshot("copilot", [{ ...session("all", 24), project: { uri: "file:///tmp/api" } }], 50, undefined, true),
+    claude: snapshot("claude", [{ ...question, cwd: "/tmp/web" }], 100, undefined, true),
+  };
+  const web = makeKey({ ...both, projectFilter: "web", showProject: true }, readings);
+  web.tap();
+  assert.deepEqual(web.opened, ["claude"]);
+  assert.match(web.render(), />web</);
+  web.down();
+  t.mock.timers.tick(700);
+  web.up();
+  assert.match(web.render(), /stroke-dasharray/);
+  const all = renderKey(both, readings, Date.now(), true);
+  assert.match(all, />2</);
+  assert.match(all, /stroke-opacity/);
+});
+
 test("taps focus the displayed request, cycle independently across polls, and wrap", t => {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_000 });
   const readings = {

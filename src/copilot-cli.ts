@@ -2,7 +2,7 @@ import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
-import { isRecord } from "./status.ts";
+import { isRecord, projectName } from "./status.ts";
 
 const cache = "Library/Caches/com.tedchamb.agent-watch";
 const directory = join(homedir(), cache);
@@ -13,7 +13,7 @@ export const cliSocket = Buffer.byteLength(absolute) < 104 ? absolute
   : relative(process.cwd(), join(realpathSync(homedir()), cache, "cli.sock"));
 const states = ["idle", "working", "approval", "question", "done", "failed", "ended"] as const;
 type State = typeof states[number];
-type Signal = { id: string; state: State; at: number; pid: number };
+type Signal = { id: string; state: State; at: number; pid: number; project?: string };
 const maxAge = 15 * 60_000;
 
 export function hookState(event: string, input: Record<string, unknown>): State | undefined {
@@ -50,7 +50,7 @@ function running(pid: number) {
   }
 }
 
-export function watchCli(signal: AbortSignal, report: (rows: Signal[] | undefined) => void) {
+export function watchCli(signal: AbortSignal, report: (rows: Signal[] | undefined) => void, projects: () => boolean) {
   const latest = new Map<string, Signal>();
   let timer: NodeJS.Timeout | undefined;
   function publish() {
@@ -58,6 +58,7 @@ export function watchCli(signal: AbortSignal, report: (rows: Signal[] | undefine
     const now = Date.now();
     const live: Signal[] = [];
     for (const [id, entry] of latest) {
+      if (!projects()) delete entry.project;
       if (now - entry.at >= maxAge) latest.delete(id);
       else if (entry.state !== "ended") {
         if (running(entry.pid)) live.push(entry);
@@ -87,7 +88,8 @@ export function watchCli(signal: AbortSignal, report: (rows: Signal[] | undefine
       }
       if (!isSignal(row) || row.at > Date.now() + 5_000 || row.at <= (latest.get(row.id)?.at ?? 0)) return;
       const { id, state, at, pid } = row;
-      latest.set(id, { id, state, at, pid });
+      const project = projects() && projectName(row.project);
+      latest.set(id, { id, state, at, pid, ...(project && { project }) });
       publish();
     });
   });

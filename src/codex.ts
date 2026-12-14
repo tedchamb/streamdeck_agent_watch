@@ -3,14 +3,14 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { isRecord } from "./status.ts";
+import { isRecord, projectName } from "./status.ts";
 
-type Thread = { id: string; status: unknown };
+type Thread = { id: string; status: unknown; project: string | undefined };
 type Report = (threads: Thread[] | undefined) => void;
-type Task = { kind: "status"; report: Report } | { kind: "usage"; report: (result: unknown) => void };
+type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
 
-export function watchCodex(version: string, signal: AbortSignal, report: Report) {
-  openCodex(version, signal, { kind: "status", report });
+export function watchCodex(version: string, signal: AbortSignal, report: Report, projects: () => boolean) {
+  openCodex(version, signal, { kind: "status", report, projects });
 }
 
 export function readCodexQuota(version: string, signal: AbortSignal, report: (result: unknown) => void) {
@@ -59,7 +59,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
 
   function update(id: string, status: unknown) {
     if (isRecord(status) && status.type === "notLoaded") threads.delete(id);
-    else threads.set(id, { id, status });
+    else threads.set(id, { id, status, project: threads.get(id)?.project });
   }
 
   function refresh() {
@@ -94,7 +94,10 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
         request("thread/read", { threadId: id, includeTurns: false }, result => {
           const thread = isRecord(result) ? result.thread : undefined;
           // A newer notification can arrive before the reply to an older read.
-          if (!changed.has(id)) update(id, isRecord(thread) && thread.id === id ? thread.status : undefined);
+          const match = isRecord(thread) && thread.id === id ? thread : undefined;
+          if (!changed.has(id)) update(id, match?.status);
+          const current = threads.get(id);
+          if (current) current.project = task.kind === "status" && task.projects() ? projectName(match?.cwd) : undefined;
           if (!pending.size) finish();
         });
       }

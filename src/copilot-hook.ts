@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { connect } from "node:net";
 import { cliSocket, hookState } from "./copilot-cli.ts";
-import { isRecord } from "./status.ts";
+import { isRecord, projectName } from "./status.ts";
 
 function forward() {
   let input: unknown;
@@ -27,7 +27,9 @@ function forward() {
     }
   });
   socket.on("connect", () => {
-    socket.end(JSON.stringify({ id: input.sessionId, state, at: input.timestamp, pid: process.ppid }));
+    socket.end(JSON.stringify({
+      id: input.sessionId, state, at: input.timestamp, pid: process.ppid, project: projectName(input.cwd),
+    }));
   });
 }
 
