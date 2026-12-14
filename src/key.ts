@@ -45,20 +45,27 @@ export function attentionView(settings: Settings, readings: Readings, now: numbe
   return { ...summary, label, providerCount: selected.length, motion: settings.motion };
 }
 
-export function renderKey(settings: Settings, readings: Readings, now: number) {
-  return renderAttention(attentionView(settings, readings, now), now);
+export function renderKey(settings: Settings, readings: Readings, now: number, summary = false) {
+  return renderAttention(attentionView(settings, readings, now), now, summary);
 }
 
-export function renderAttention(view: ReturnType<typeof attentionView>, now: number) {
-  if (!view.providerCount) return key("AGENTS", text("+", 99, 78), "SET UP", blue);
+export function renderAttention(view: ReturnType<typeof attentionView>, now: number, summary = false) {
+  if (!view.providerCount) return key(summary ? "SUMMARY" : "AGENTS", text("+", 99, 78), "SET UP", blue);
   const { label, first, pending, position, working, offline, checking, failed, finished } = view;
   const count = working > 99 ? "99+" : String(working);
+  const border = !first ? undefined : first.snoozedUntil > now ? "snoozed" : borderOpacity(view.motion, now);
+  if (summary && (pending || working || (!checking && offline < view.providerCount))) {
+    const target = first ? providerLabel(first.provider) + (position ? ` ${position}` : "") : "";
+    const detail = target || (failed ? "FAILED" : offline ? `${offline} OFFLINE` : checking ? "CHECKING" : finished ? "DONE" : "");
+    const color = first ? amber : failed ? "#ff777b" : working ? blue : finished ? "#65ebac" : gray;
+    const total = text(pending > 99 ? "99+" : String(pending), 87, 64);
+    return key(first ? "NEEDS YOU" : "WAITING", total + text(detail, 105, 13), `${count} WORKING`, color, border);
+  }
   if (first) {
     const more = position ? ` ${position}` : pending > 1 ? ` +${pending - 1}` : "";
     const symbol = first.reason === "approval" ? lock : first.reason === "question" ? text("?", 103, 88)
       : text("NEEDS", 69, 30) + text("YOU", 100, 30);
     const caption = elapsed(now - first.since) + (working ? `  ${count} RUN` : "");
-    const border = first.snoozedUntil > now ? "snoozed" : borderOpacity(view.motion, now);
     return key(providerLabel(first.provider) + more, symbol, caption, amber, border);
   }
   if (failed) return key(label, text("X", 101, 78), working ? `${count} WORKING` : "FAILED", "#ff777b");

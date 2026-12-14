@@ -103,10 +103,10 @@ function draw<T extends ActionSettings>(display: Display<T>, svg: string) {
 function tick() {
   clearTimeout(timer);
   const now = Date.now();
-  const visible = attention.visible;
+  const visible = [...attention.visible.values(), ...summary.visible.values()];
   for (const provider of providers) {
     const poll = polls.get(provider);
-    if (![...visible.values()].some(display => display.settings[provider] === true)) {
+    if (!visible.some(display => display.settings[provider] === true)) {
       poll?.pending?.abort();
       polls.delete(provider);
       delete readings[provider];
@@ -118,9 +118,9 @@ function tick() {
       read(provider, poll, now);
     }
   }
-  for (const display of visible.values()) {
+  for (const display of visible) {
     display.controls ??= new AttentionControls(display.settings, readings);
-    draw(display, display.controls.render(now));
+    draw(display, display.controls.render(now, display.action.manifestId === summary.manifestId));
   }
   if (polls.size) timer = setTimeout(tick, 250);
 }
@@ -259,7 +259,7 @@ class WatchAction<T extends ActionSettings> extends SingletonAction<T> {
   }
 }
 
-class NeedsYou extends WatchAction<Settings> {
+class AgentAction extends WatchAction<Settings> {
   override onKeyDown({ action }: KeyDownEvent<Settings>) {
     const display = this.visible.get(action.id);
     if (!display?.controls) return;
@@ -281,8 +281,10 @@ class NeedsYou extends WatchAction<Settings> {
   }
 }
 
-const attention = new NeedsYou("needs-you", tick);
+const attention = new AgentAction("needs-you", tick);
+const summary = new AgentAction("summary", tick);
 const usage = new WatchAction<UsageSettings>("usage", tickUsage);
 streamDeck.actions.registerAction(attention);
+streamDeck.actions.registerAction(summary);
 streamDeck.actions.registerAction(usage);
 void streamDeck.connect();

@@ -46,6 +46,11 @@ const notices = [...packages].sort().map(name => {
 writeFileSync(`${bin}/THIRD-PARTY-NOTICES.txt`, notices.join("\n\n"));
 
 writeFileSync(`${imgs}/setup.svg`, renderKey({}, {}, 0));
+writeFileSync(`${imgs}/summary-setup.svg`, renderKey({}, {}, 0, true));
+writeFileSync(`${imgs}/summary.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="white">
+  <circle cx="4" cy="4" r="2"/><circle cx="4" cy="10" r="2"/><circle cx="4" cy="16" r="2"/>
+  <path d="M9 4h9M9 10h6M9 16h8" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+</svg>`);
 writeFileSync(`${imgs}/usage-setup.svg`, renderUsageKey(usageDefaults, "CHECKING", 0));
 writeFileSync(`${imgs}/usage.svg`, `<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="white" stroke-width="2">
   <circle cx="5" cy="5" r="3"/><circle cx="15" cy="15" r="3"/><path d="M3 17L17 3"/>

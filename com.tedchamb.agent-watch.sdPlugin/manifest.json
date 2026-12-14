@@ -5,7 +5,7 @@
   "Category": "Agent Watch",
   "Author": "tedchamb",
   "Description": "Watch Copilot, Claude Code and Codex activity, input requests and supported account limits on your Mac.",
-  "Version": "0.7.1.0",
+  "Version": "0.8.0.0",
   "Icon": "imgs/plugin",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
@@ -39,6 +39,25 @@
       "States": [
         {
           "Image": "imgs/setup",
+          "ShowTitle": false
+        }
+      ]
+    },
+    {
+      "UUID": "com.tedchamb.agent-watch.summary",
+      "Name": "Agent Summary",
+      "Tooltip": "See separate waiting and working totals across your selected agents. Tap to focus or hold to snooze.",
+      "Icon": "imgs/summary",
+      "Controllers": [
+        "Keypad"
+      ],
+      "DisableCaching": true,
+      "SupportedInMultiActions": false,
+      "SupportedInKeyLogicActions": false,
+      "UserTitleEnabled": false,
+      "States": [
+        {
+          "Image": "imgs/summary-setup",
           "ShowTitle": false
         }
       ]

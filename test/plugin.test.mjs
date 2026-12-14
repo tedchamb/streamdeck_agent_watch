@@ -83,9 +83,9 @@ cat "$HOME/${command}.json"
     assert.doesNotMatch(data.toString(), /private-test-marker/);
     return JSON.parse(data);
   }
-  function send(event, context, settings = {}) {
+  function send(event, context, settings = {}, name = actionName) {
     const payload = { controller: "Keypad", settings, coordinates: { column: 0, row: 0 }, isInMultiAction: false };
-    socket.send(JSON.stringify({ event, action, context, device: "deck", payload }));
+    socket.send(JSON.stringify({ event, action: `${id}.${name}`, context, device: "deck", payload }));
   }
   async function image(context, pattern) {
     for (;;) {
@@ -171,6 +171,36 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   send("willAppear", "claude", { claude: true });
   assert.match(await image("claude", />CLAUDE</), /stroke-dasharray/);
   assert.equal(calls("open").length, 2);
+});
+
+test("Agent Summary shares reads and snoozes with Agent Status without counting waits as work", async t => {
+  const { send, image, update, calls } = await startPlugin(t, "summary");
+  update([
+    { sessionId: "a", status: "waiting", waitingFor: "input needed" },
+    { sessionId: "b", status: "waiting", waitingFor: "permission prompt" },
+    { sessionId: "c", status: "busy" },
+  ]);
+  send("willAppear", "summary", { copilot: true, claude: true });
+  const totals = await image("summary", />2 WORKING</);
+  assert.match(totals, />NEEDS YOU</);
+  assert.match(totals, />2</);
+  send("willAppear", "status", { claude: true }, "needs-you");
+  await image("status", />\?</);
+  assert.equal(calls("claude").length, 1);
+  send("keyDown", "summary");
+  await image("status", /<rect x="44"/);
+  send("keyUp", "summary");
+  send("keyDown", "summary");
+  const muted = await image("summary", /stroke-dasharray/);
+  assert.match(muted, />2 WORKING</);
+  assert.match(muted, />2</);
+  send("keyUp", "summary");
+  send("willDisappear", "status", {}, "needs-you");
+  update([{ sessionId: "a", status: "busy" }]);
+  const cleared = await image("summary", />WAITING</);
+  assert.match(cleared, />0</);
+  assert.match(cleared, />2 WORKING</);
+  assert.doesNotMatch(cleared, /stroke-opacity|stroke-dasharray/);
 });
 
 test("standalone Copilot hooks forward only explicit waits and no user content or decisions", async t => {

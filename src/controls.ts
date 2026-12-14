@@ -16,11 +16,11 @@ export class AttentionControls {
     this.readings = readings;
   }
 
-  render(now: number) {
+  render(now: number, summary = false) {
     const view = attentionView(this.settings, this.readings, now, this.cursor);
     this.cursor = view.current;
     this.shown = view.first;
-    return renderAttention(view, now);
+    return renderAttention(view, now, summary);
   }
 
   keyDown(focus: (provider: Provider) => void, refresh: () => void) {
