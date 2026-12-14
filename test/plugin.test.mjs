@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { on, once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -147,7 +148,7 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   ]));
   update([{ sessionId: "claude-a", status: "waiting", waitingFor: "input needed" }]);
   send("willAppear", "all", { copilot: true });
-  await image("all", />COPILOT</);
+  await image("all", />NEEDS</);
   send("didReceiveSettings", "all", { copilot: true, claude: true, claudeApp: "com.mitchellh.ghostty" });
   await image("all", />COPILOT \+1</);
   send("keyDown", "all");
@@ -170,6 +171,81 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   send("willAppear", "claude", { claude: true });
   assert.match(await image("claude", />CLAUDE</), /stroke-dasharray/);
   assert.equal(calls("open").length, 2);
+});
+
+async function codexServer(t, home, respond) {
+  const listener = createServer();
+  const server = new WebSocketServer({ server: listener });
+  const calls = [];
+  let connections = 0;
+  server.on("connection", socket => {
+    connections++;
+    socket.on("message", raw => {
+      const { method, id, params } = JSON.parse(raw);
+      calls.push(method);
+      if (method === "initialized") return;
+      const result = method === "initialize" ? { userAgent: "test" } : respond(method, params, socket);
+      socket.send(JSON.stringify({ id, result }));
+    });
+  });
+  t.after(() => {
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+    listener.close();
+  });
+  const dir = join(home, ".codex", "app-server-control");
+  mkdirSync(dir, { recursive: true });
+  const path = join(home, "s");
+  listener.listen(path);
+  await once(listener, "listening");
+  symlinkSync(path, join(dir, "app-server-control.sock"));
+  return { calls, clients: server.clients, connections: () => connections };
+}
+
+test("Codex shares one passive connection, honors newer alerts and clears them on disconnect", async t => {
+  const { home, send, image, calls } = await startPlugin(t, "needs-you");
+  const id = "private-test-marker";
+  let status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  const server = await codexServer(t, home, (method, params, socket) => {
+    if (method === "thread/loaded/list") {
+      return params.cursor ? { data: [id], nextCursor: null } : { data: [id], nextCursor: "page" };
+    }
+    assert.equal(method, "thread/read");
+    assert.deepEqual(params, { threadId: id, includeTurns: false });
+    if (server.calls.filter(m => m === "thread/read").length === 1) {
+      socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: id, status } }));
+      return { thread: { id, status: { type: "idle" } } };
+    }
+    return { thread: { id, status, preview: "private-test-marker" } };
+  });
+  send("willAppear", "codex");
+  await image("codex", />SET UP</);
+  assert.equal(server.connections(), 0);
+  send("didReceiveSettings", "codex", { codex: true, codexApp: "com.openai.codex" });
+  assert.match(await image("codex", />\?</), />CODEX</);
+  assert.deepEqual(server.calls, ["initialize", "initialized", "thread/loaded/list", "thread/loaded/list", "thread/read"]);
+  send("willAppear", "both", { codex: true, copilot: true });
+  assert.match(await image("both", /1 RUN/), />CODEX</);
+  assert.equal(server.connections(), 1);
+  const [socket] = server.clients;
+  send("keyDown", "codex");
+  send("keyUp", "codex");
+  socket.send(JSON.stringify({ method: "item/tool/requestUserInput", id: 88, params: {} }));
+  status = { type: "active", activeFlags: ["waitingOnApproval"] };
+  socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: id, status } }));
+  assert.match(await image("codex", /<rect x="44"/), /stroke-opacity/);
+  assert.deepEqual(calls("open"), ["-b com.openai.codex"]);
+  socket.terminate();
+  assert.doesNotMatch(await image("codex", />OFFLINE</), /stroke-opacity/);
+  assert.match(await image("both", /1 OFFLINE/), />WORKING</);
+  status = { type: "idle" };
+  await image("codex", />IDLE</);
+  assert.equal(server.connections(), 2);
+  const [reconnected] = server.clients;
+  const closed = once(reconnected, "close", { signal: AbortSignal.timeout(2_000) });
+  send("willDisappear", "codex");
+  send("willDisappear", "both");
+  await closed;
 });
 
 test("packaged status-line helper and independent Usage keys share only the selected account's limits", async t => {

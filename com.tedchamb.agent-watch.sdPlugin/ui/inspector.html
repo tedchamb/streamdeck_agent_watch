@@ -33,11 +33,19 @@
       <div role="group" aria-labelledby="sources">
         <label><input id="copilot" type="checkbox">VS Code Copilot</label>
         <label><input id="claude" type="checkbox">Claude Code</label>
+        <label><input id="codex" type="checkbox">OpenAI Codex</label>
       </div>
     </div>
     <div class="row" id="claudeFocus" hidden>
       <label class="label" for="claudeApp">Claude app</label>
       <select id="claudeApp" aria-describedby="focusHint"></select>
+    </div>
+    <div id="codexFocus" hidden>
+      <div class="row">
+        <label class="label" for="codexApp">Codex app</label>
+        <select id="codexApp" aria-describedby="focusHint"></select>
+      </div>
+      <p>Only threads loaded on the shared local Codex app server are visible. This does not watch ChatGPT.</p>
     </div>
     <div class="row">
       <label class="label" for="motion">Wait border</label>
@@ -47,7 +55,7 @@
         <option value="steady">Steady (reduced motion)</option>
       </select>
     </div>
-    <p id="focusHint">Tap to bring the app forward. Copilot uses VS Code. For Claude Code, choose the app you use. Tap again to cycle waiting requests.</p>
+    <p id="focusHint">Tap to bring the selected app forward. Copilot uses VS Code. Tap again to cycle waiting requests.</p>
     <p>Hold for 0.7 seconds to snooze just that request for five minutes. A dashed border means snoozed. Hold again to unmute.</p>
     <p>Checks selected sources every two seconds while visible. Never answers or approves requests.</p>
   </fieldset>
