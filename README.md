@@ -22,6 +22,18 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
    or [OpenAI Codex](#codex-usage-setup).
    Add a copy for each limit you want to see.
 
+## Agent Summary
+
+Drag **Agent Watch > Agent Summary** onto its own key and choose the sources
+to include. Select all four for a combined view. The large number is the
+total waiting for you, including snoozed requests. The bottom line counts
+working sessions separately. A session waiting for input isn't also working.
+
+The provider below the total is the target for tap, cycle and hold, just as
+on **Agent Status**. Snoozes and source checks are shared across both actions.
+When all waits are snoozed the border is dashed, not pulsing. To see a
+request's reason and elapsed time, place an **Agent Status** key beside it.
+
 ## Agent Status
 
 An amber border marks the oldest unsnoozed wait. **?** means a question,

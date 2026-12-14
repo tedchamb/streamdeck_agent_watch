@@ -9,6 +9,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const { action, payload }: { action: string; payload: { settings: KeySettings } } = JSON.parse(actionInfo);
   document.querySelector("#version")!.textContent = `Installed version: ${plugin.version}`;
   const usage = action.endsWith(".usage");
+  document.querySelector<HTMLElement>("#summaryHint")!.hidden = !action.endsWith(".summary");
   const controls = document.querySelector<HTMLFieldSetElement>(usage ? "#usage" : "#attention")!;
   controls.hidden = false;
   const input = (id: string) => document.querySelector<HTMLInputElement>(`#${id}`)!;
