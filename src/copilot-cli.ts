@@ -1,13 +1,16 @@
-import { lstatSync, mkdirSync, unlinkSync } from "node:fs";
+import { lstatSync, mkdirSync, realpathSync, unlinkSync } from "node:fs";
 import { connect, createServer } from "node:net";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { isRecord } from "./status.ts";
 
-const directory = join(homedir(), "Library/Caches/com.tedchamb.agent-watch");
+const cache = "Library/Caches/com.tedchamb.agent-watch";
+const directory = join(homedir(), cache);
 const absolute = join(directory, "cli.sock");
-// A relative path can fit macOS's Unix socket limit even in a long home directory.
-export const cliSocket = Buffer.byteLength(absolute) < 104 ? absolute : relative(process.cwd(), absolute);
+// cwd resolves symlinks such as /var -> /private/var. Resolve HOME too before
+// shortening long paths to fit macOS's 104-byte Unix socket address.
+export const cliSocket = Buffer.byteLength(absolute) < 104 ? absolute
+  : relative(process.cwd(), join(realpathSync(homedir()), cache, "cli.sock"));
 const states = ["idle", "working", "approval", "question", "done", "failed", "ended"] as const;
 type State = typeof states[number];
 type Signal = { id: string; state: State; at: number; pid: number };
