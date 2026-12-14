@@ -1,22 +1,26 @@
-export const providers = ["copilot", "claude"] as const;
+export const providers = ["copilot", "claude", "codex"] as const;
 export type Provider = typeof providers[number];
 const vscode = { label: "VS Code", id: "com.microsoft.VSCode" } as const;
-export const claudeApps = [
+const terminals = [
   { label: "Terminal", id: "com.apple.Terminal" },
   { label: "iTerm2", id: "com.googlecode.iterm2" },
   { label: "Ghostty", id: "com.mitchellh.ghostty" },
   vscode,
-  { label: "Claude", id: "com.anthropic.claudefordesktop" },
 ] as const;
+export const claudeApps = [...terminals, { label: "Claude", id: "com.anthropic.claudefordesktop" }] as const;
+export const codexApps = [...terminals, { label: "Codex", id: "com.openai.codex" }] as const;
 export type Settings = {
   copilot?: boolean;
   claude?: boolean;
   claudeApp?: typeof claudeApps[number]["id"];
+  codex?: boolean;
+  codexApp?: typeof codexApps[number]["id"];
   motion?: "pulse" | "blink" | "steady";
 };
 
 export function focusApp(provider: Provider, settings: Settings) {
   if (provider === "copilot") return vscode;
+  if (provider === "codex") return codexApps.find(app => app.id === (settings.codexApp ?? terminals[0].id));
   const id = settings.claudeApp ?? claudeApps[0].id;
   return claudeApps.find(app => app.id === id);
 }
@@ -67,10 +71,21 @@ function claudeState(row: Record<string, unknown>): Activity | undefined {
     if (row.waitingFor === "input needed") return "question";
     return "input";
   }
+
   if (row.status === "busy" || row.state === "working") return "working";
   if (row.status === "idle") return "idle";
   if (row.state === "blocked") return "input";
   return undefined;
+}
+
+function codexState(status: unknown): Activity | undefined {
+  if (!isRecord(status)) return undefined;
+  if (status.type === "idle") return "idle";
+  if (status.type === "systemError") return "failed";
+  if (status.type !== "active" || !Array.isArray(status.activeFlags)) return undefined;
+  if (status.activeFlags.includes("waitingOnApproval")) return "approval";
+  if (status.activeFlags.includes("waitingOnUserInput")) return "question";
+  return "working";
 }
 
 export function snapshot(provider: Provider, rows: unknown, at: number, previous?: Snapshot): Snapshot {
@@ -123,6 +138,8 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
       }
     } else if (!isRecord(row)) {
       result.offline = true;
+    } else if (provider === "codex") {
+      if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status));
     } else if (row.state !== "stopped") {
       const processId = Number.isInteger(row.pid) && typeof row.startedAt === "number"
         ? `${row.pid}:${row.startedAt}` : undefined;

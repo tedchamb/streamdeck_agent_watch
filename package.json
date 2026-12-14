@@ -1,6 +1,6 @@
 {
   "name": "streamdeck-agent-watch",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -14,13 +14,14 @@
   },
   "dependencies": {
     "@elgato/streamdeck": "^3.0.8",
-    "vscode-jsonrpc": "^10.0.0"
+    "vscode-jsonrpc": "^10.0.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
     "@elgato/cli": "^1.10.7",
     "@types/node": "^26.6.12",
+    "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
-    "typescript": "^7.0.2",
-    "ws": "^8.23.2"
+    "typescript": "^7.0.2"
   }
 }

@@ -7,6 +7,7 @@ import streamDeck, {
   type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
+import { watchCodex } from "./codex.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
 import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
@@ -38,11 +39,30 @@ const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
 
+function publish(provider: Provider, data: unknown, failure?: string) {
+  const previous = readings[provider];
+  const next = snapshot(provider, data, Date.now(), previous);
+  if (next.offline && !previous?.offline) {
+    streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
+  }
+  readings[provider] = next;
+}
+
 function read(provider: Provider, poll: Poll, start: number) {
-  const [command, ...args] = commands[provider];
   const controller = new AbortController();
   poll.pending = controller;
   poll.next = start + 2_000;
+  if (provider === "codex") {
+    watchCodex(streamDeck.info.plugin.version, controller.signal, rows => {
+      if (!rows) {
+        delete poll.pending;
+        poll.next = Date.now() + 2_000;
+      }
+      publish(provider, rows, rows ? undefined : "local Codex app server unavailable");
+    });
+    return;
+  }
+  const [command, ...args] = commands[provider];
   execFile(command, args, {
     env: { ...process.env, PATH: path }, signal: controller.signal, timeout: 2_500, maxBuffer: 4 * 1024 * 1024,
   }, (error, stdout) => {
@@ -64,12 +84,7 @@ function read(provider: Provider, poll: Poll, start: number) {
         failure = "invalid status JSON";
       }
     }
-    const previous = readings[provider];
-    const next = snapshot(provider, data, now, previous);
-    if (next.offline && !previous?.offline) {
-      streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
-    }
-    readings[provider] = next;
+    publish(provider, data, failure);
   });
 }
 
@@ -240,7 +255,7 @@ class NeedsYou extends WatchAction<Settings> {
     display.controls.keyDown(provider => {
       const target = focusApp(provider, display.settings);
       const alert = () => {
-        streamDeck.logger.warn(target ? `Could not open ${target.label}` : "Reselect the Claude Code app in key settings");
+        streamDeck.logger.warn(target ? `Could not open ${target.label}` : "Reselect the focus app in key settings");
         action.showAlert().catch(() => streamDeck.logger.error("Could not display the focus error"));
       };
       if (!target) return alert();

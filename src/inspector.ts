@@ -1,5 +1,5 @@
 import type { RegistrationInfo } from "@elgato/streamdeck";
-import { claudeApps, type Settings } from "./status.ts";
+import { claudeApps, codexApps, providers, type Settings } from "./status.ts";
 import { copilotLimits, usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
 
 type KeySettings = Settings & UsageSettings;
@@ -17,9 +17,21 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const command = document.querySelector<HTMLTextAreaElement>("#command")!;
   command.onfocus = () => command.select();
   const motion = select("motion");
-  const claudeApp = select("claudeApp");
-  const claudeFocus = document.querySelector<HTMLElement>("#claudeFocus")!;
-  for (const app of claudeApps) claudeApp.add(new Option(app.label, app.id));
+  const focusApps = { claude: claudeApps, codex: codexApps };
+  const focusProviders = ["claude", "codex"] as const;
+  for (const provider of focusProviders) {
+    for (const app of focusApps[provider]) select(`${provider}App`).add(new Option(app.label, app.id));
+  }
+  function showFocus() {
+    let problem = "";
+    for (const provider of focusProviders) {
+      const enabled = input(provider).checked;
+      document.querySelector<HTMLElement>(`#${provider}Focus`)!.hidden = !enabled;
+      if (enabled && !select(`${provider}App`).value) problem = "Choose an app to focus for each selected provider.";
+    }
+    error.textContent = problem;
+    return !problem;
+  }
   const copilotLimit = select("copilotLimit");
   for (const limit of copilotLimits) copilotLimit.add(new Option(limit.name, limit.id));
   const defaultMotion = matchMedia("(prefers-reduced-motion: reduce)").matches ? "steady" : "pulse";
@@ -40,11 +52,11 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   function show(settings: KeySettings) {
     saved = settings;
     if (!usage) {
-      input("copilot").checked = settings.copilot === true;
-      input("claude").checked = settings.claude === true;
-      claudeFocus.hidden = !input("claude").checked;
-      claudeApp.value = settings.claudeApp ?? claudeApps[0].id;
-      error.textContent = !claudeFocus.hidden && !claudeApp.value ? "Choose an app to focus for Claude Code." : "";
+      for (const provider of providers) input(provider).checked = settings[provider] === true;
+      for (const provider of focusProviders) {
+        select(`${provider}App`).value = settings[`${provider}App`] ?? focusApps[provider][0].id;
+      }
+      showFocus();
       motion.value = settings.motion ?? defaultMotion;
       return;
     }
@@ -102,17 +114,15 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
         return;
       }
     } else {
-      claudeFocus.hidden = !input("claude").checked;
-      const app = claudeApps.find(option => option.id === claudeApp.value);
-      if (!claudeFocus.hidden && !app) {
-        error.textContent = "Choose an app to focus for Claude Code.";
-        return;
-      }
-      error.textContent = "";
+      if (!showFocus()) return;
+      const claudeApp = claudeApps.find(option => option.id === select("claudeApp").value);
+      const codexApp = codexApps.find(option => option.id === select("codexApp").value);
       next = {
         copilot: input("copilot").checked,
         claude: input("claude").checked,
-        ...(app && { claudeApp: app.id }),
+        codex: input("codex").checked,
+        ...(claudeApp && { claudeApp: claudeApp.id }),
+        ...(codexApp && { codexApp: codexApp.id }),
         motion: motion.value === "steady" || motion.value === "blink" ? motion.value : "pulse",
       };
     }

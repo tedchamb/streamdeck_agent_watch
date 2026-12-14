@@ -14,8 +14,9 @@ Requires **macOS 13 or later** and **Stream Deck 7.1 or later**.
    run, or build it below.
 2. Double-click the installer and confirm installation in Stream Deck.
 3. Drag **Agent Watch > Agent Status** onto a key. In the key settings, enable
-   **VS Code Copilot**, **Claude Code**, or both. Add another copy to watch
-   providers separately. The settings also show the installed version.
+   **VS Code Copilot**, **Claude Code**, **OpenAI Codex**, or any combination.
+   Add another copy to watch providers separately. The settings also show the
+   installed version.
 4. For quota readings, drag **Agent Watch > Usage** onto a key and choose
    [GitHub Copilot](#copilot-usage-setup) or [Claude Code](#claude-usage-setup).
    Add a copy for each limit you want to see.
@@ -29,8 +30,8 @@ sees a request; `2 RUN` means two other sessions are working. Choose **Pulse**,
 **Slow blink**, or **Steady** for the border.
 
 - **Tap** to bring the displayed request's app forward. Copilot uses VS Code.
-  For Claude Code, set **Claude app** on each key to Terminal (default),
-  iTerm2, Ghostty, VS Code or Claude. The status commands don't identify a
+  For Claude Code and Codex, select the app you use on each key: Terminal
+  (default), iTerm2, Ghostty, VS Code or the provider's app. The sources don't identify a
   focusable chat or terminal tab, so select the session in the app. Agent Watch
   never attaches to a session, types a reply or grants permission.
 - **Tap again** to cycle through that key's unsnoozed requests, oldest first.
@@ -51,7 +52,7 @@ unavailable. An unavailable source cannot keep an old alert pulsing.
 
 ### Status sources and privacy
 
-Both sources are off until selected. Visible keys share one local check per
+All sources are off until selected. Visible keys share one local check per
 enabled source every two seconds. Hiding the last key for a source stops its
 checks. The plugin keeps only session identifiers, status and timing in memory,
 not prompts, titles, transcripts, or raw CLI output. It doesn't install hooks,
@@ -61,6 +62,21 @@ change agent settings, send answers, or grant permission.
 | --- | --- |
 | VS Code Copilot | A running VS Code Agent Host supporting `code agent ps --json --log off`. Only Copilot sessions reported by the host are visible, not standalone Copilot CLI sessions. [InputNeeded](https://microsoft.github.io/agent-host-protocol/reference/session.html#sessionstatus) doesn't distinguish questions from approvals. A session leaving the active list clears the alert without assuming it succeeded. |
 | Claude Code | A version supporting [`claude agents --json`](https://code.claude.com/docs/en/agent-view#list-sessions-as-json). Uses live and background session status, including `waitingFor` when provided. |
+| OpenAI Codex | Threads loaded on the shared local [Codex app server](https://learn.chatgpt.com/docs/app-server#track-thread-status-changes). An active turn is working unless it explicitly reports `waitingOnApproval` (lock) or `waitingOnUserInput` (question). |
+
+Codex uses a local Unix socket under `~/.codex` (or `CODEX_HOME` if set for
+Stream Deck). Use a current Codex CLI with its shared background server, or
+run `codex app-server --listen unix://` and connect with `codex --remote unix://`.
+Agent Watch doesn't start a server or change your settings. A missing or
+disconnected server shows **OFFLINE**. A connected server with no active
+threads shows **IDLE**.
+
+Only clients using that same server are visible. This excludes private
+`--no-daemon` sessions, other servers, saved history and ordinary ChatGPT
+chats. Don't assume every IDE or desktop session uses the shared server.
+Agent Watch listens for status changes and checks loaded thread summaries
+without requesting turns. It discards previews and titles, never resumes a
+thread, and never responds to server requests.
 
 If a key says **OFFLINE**, check that the corresponding command works and
 that the app is running. In addition to the Stream Deck app's `PATH`, the
@@ -206,8 +222,7 @@ browser. Switch between one key and four, try **Two waiting**, then tap a key
 to cycle through requests or hold it to snooze. **Simulate reply** shows what
 happens when work resumes.
 
-The mockup runs offline with simulated sessions. Codex support and additional
-usage sources are still planned in
+The mockup runs offline with simulated sessions. Further work is tracked in
 the [tracking issue](https://github.com/tedchamb/streamdeck_agent_watch/issues/1).
 
 ## License

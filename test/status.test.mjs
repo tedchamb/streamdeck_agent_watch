@@ -129,6 +129,29 @@ test("app fallback uses Terminal by default and rejects arbitrary targets", () =
   assert.equal(focusApp("copilot", { claudeApp: "com.apple.Terminal" }).id, "com.microsoft.VSCode");
 });
 
+test("Codex flags distinguish approvals and questions from working, idle, failed and unloaded threads", () => {
+  const settings = { codex: true };
+  const active = (...activeFlags) => ({ type: "active", activeFlags });
+  const codex = snapshot("codex", [
+    { id: "busy", status: active() },
+    { id: "approval", status: active("waitingOnApproval", "waitingOnUserInput") },
+    { id: "question", status: active("waitingOnUserInput") },
+    { id: "history", status: { type: "notLoaded" } },
+  ], 1);
+  const summary = summarize(["codex"], { codex }, 2);
+  assert.equal(summary.working, 1);
+  assert.equal(summary.pending, 2);
+  assert.equal(summary.first.reason, "approval");
+  assert.equal(codex.sessions.size, 3);
+  for (const [status, label] of [[active(), "WORKING"], [{ type: "idle" }, "IDLE"],
+    [{ type: "systemError" }, "FAILED"], [{ type: "notLoaded" }, "IDLE"], [{ type: "active" }, "OFFLINE"]]) {
+    const next = snapshot("codex", [{ id: "question", status }], 2, codex);
+    const key = renderKey(settings, { codex: next }, 2);
+    assert.ok(key.includes(`>${label}<`));
+    assert.doesNotMatch(key, /stroke-opacity/);
+  }
+});
+
 test("Copilot counts a session once across hosts and recognizes input even with the read flag set", () => {
   const copilot = snapshot("copilot", [
     { host: {}, sessions: [session("a", 40), session("b", 56), session("archived", 88)] },
