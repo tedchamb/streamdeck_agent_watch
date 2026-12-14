@@ -5,7 +5,7 @@
   "Category": "Agent Watch",
   "Author": "tedchamb",
   "Description": "Watch Copilot, Claude Code and Codex activity, input requests and supported account limits on your Mac.",
-  "Version": "0.5.0.0",
+  "Version": "0.5.1.0",
   "Icon": "imgs/plugin",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
