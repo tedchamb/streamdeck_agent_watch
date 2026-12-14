@@ -1,5 +1,5 @@
 import type { RegistrationInfo } from "@elgato/streamdeck";
-import { claudeApps, codexApps, providers, terminals, type Settings } from "./status.ts";
+import { claudeApps, codexApps, projectName, providers, terminals, type Settings } from "./status.ts";
 import { copilotLimits, usageDefaults, usageError, type UsageOptions, type UsageSettings } from "./usage.ts";
 
 type KeySettings = Settings & UsageSettings;
@@ -18,6 +18,9 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const command = document.querySelector<HTMLTextAreaElement>("#command")!;
   command.onfocus = () => command.select();
   const motion = select("motion");
+  const filter = input("projectFilter");
+  const alias = input("projectAlias");
+  const showProject = input("showProject");
   const focusApps = { cli: terminals, claude: claudeApps, codex: codexApps };
   const focusProviders = ["cli", "claude", "codex"] as const;
   for (const provider of focusProviders) {
@@ -25,6 +28,11 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   }
   function showFocus() {
     let problem = "";
+    document.querySelector<HTMLElement>("#aliasRow")!.hidden = !filter.value.trim() || !showProject.checked;
+    if ([filter, alias].some(field => field.value.trim() &&
+      (/[/\\]/.test(field.value) || projectName(field.value) !== field.value.trim().normalize()))) {
+      problem = "Enter a project name or short label, not a path.";
+    }
     for (const provider of focusProviders) {
       const enabled = input(provider).checked;
       document.querySelector<HTMLElement>(`#${provider}Focus`)!.hidden = !enabled;
@@ -55,6 +63,9 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   function show(settings: KeySettings) {
     saved = settings;
     if (!usage) {
+      filter.value = settings.projectFilter ?? "";
+      alias.value = settings.projectAlias ?? "";
+      showProject.checked = settings.showProject === true;
       for (const provider of providers) input(provider).checked = settings[provider] === true;
       for (const provider of focusProviders) {
         select(`${provider}App`).value = settings[`${provider}App`] ?? focusApps[provider][0].id;
@@ -87,7 +98,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
     const message: { event: string; payload: { settings: KeySettings } } = JSON.parse(data);
     if (message.event === "didReceiveSettings") show(message.payload.settings);
   };
-  controls.onchange = () => {
+  controls.onchange = event => {
     let next: KeySettings;
     if (usage) {
       const provider = select("provider").value;
@@ -117,12 +128,23 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
         return;
       }
     } else {
-      if (!showFocus()) return;
+      if (event.target === filter || !showProject.checked) alias.value = "";
+      if (!showFocus()) {
+        // An invalid text edit must not prevent disabling a source.
+        if (!providers.some(provider => event.target === input(provider) && !input(provider).checked)) return;
+        for (const provider of providers) {
+          if (!input(provider).checked) saved[provider] = false;
+        }
+        show(saved);
+      }
       const cliApp = terminals.find(option => option.id === select("cliApp").value);
       const claudeApp = claudeApps.find(option => option.id === select("claudeApp").value);
       const codexApp = codexApps.find(option => option.id === select("codexApp").value);
       next = {
         copilot: input("copilot").checked,
+        ...(filter.value.trim() && { projectFilter: filter.value.trim() }),
+        ...(showProject.checked && { showProject: true }),
+        ...(filter.value.trim() && alias.value.trim() && { projectAlias: alias.value.trim() }),
         cli: input("cli").checked,
         ...(cliApp && { cliApp: cliApp.id }),
         claude: input("claude").checked,

@@ -63,12 +63,31 @@ Blue shows the working count. A dim circle means idle, a brief green check
 means a turn finished, a red X means failure, and a gray dash means status is
 unavailable. An unavailable source cannot keep an old alert pulsing.
 
+### Projects
+
+On **Agent Status** or **Agent Summary**, leave **Project** blank for all
+sessions, or type one exact project name. Matching ignores case and happens
+before counting, choosing the oldest wait, cycling or snoozing. Sessions
+without a known project don't match a filter. Different folders with the
+same final name match together.
+
+**Show project on key** is off by default. Enable it to see the waiting
+request's project or the common project of the working sessions. A filtered
+key can use a **Short label** instead. Names on the key are limited to ten
+characters; matching uses the full name. Only your chosen filter, label and
+display preference are saved in Stream Deck settings.
+
+VS Code supplies its project display name, falling back to the project URI
+or first working directory. Other providers use the last folder of their
+working directory. Agent Watch never uses a chat title as a project.
+
 ### Status sources and privacy
 
 All sources are off until selected. Visible keys share a local connection or
 check per enabled source. Hiding the last key for a source stops its checks.
-The plugin keeps only session and process identifiers, status and timing in memory,
-not prompts, titles, transcripts, or raw CLI output. It doesn't install hooks,
+The plugin keeps session and process identifiers, status, timing and requested
+project names in memory, not full paths, prompts, titles, transcripts or raw
+CLI output. It doesn't install hooks,
 change agent settings, send answers, or grant permission.
 
 | Source | Requirements and limits |
@@ -116,7 +135,8 @@ session and check `/env` for the hooks. Only `permission_prompt` and
 tool means work is underway; stopping or ending the turn clears the wait.
 The helper never makes permission decisions or writes model context.
 
-The helper forwards only status metadata through a private local socket.
+The helper forwards only status metadata and the final working-folder name
+through a private local socket. The name is retained only for project-aware keys.
 Only events received while a CLI key is visible are tracked; **IDLE** means
 no observed activity, not a guarantee the hooks are installed. A session is
 dropped when its process exits or after 15 minutes without another signal.

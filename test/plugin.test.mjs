@@ -203,6 +203,21 @@ test("Agent Summary shares reads and snoozes with Agent Status without counting 
   assert.doesNotMatch(cleared, /stroke-opacity|stroke-dasharray/);
 });
 
+test("project keys filter one shared reading and never display full paths or unselected names", async t => {
+  const { send, image, update, calls } = await startPlugin(t, "needs-you");
+  update([
+    { sessionId: "a", cwd: "/private-test-marker/Backend", status: "waiting", waitingFor: "input needed" },
+    { sessionId: "b", cwd: "/private-test-marker/Web", status: "busy" },
+  ]);
+  send("willAppear", "api", { claude: true, projectFilter: "backend", showProject: true, projectAlias: "API" });
+  assert.match(await image("api", />API</), />\?</);
+  send("willAppear", "web", { claude: true, projectFilter: "web" }, "summary");
+  const web = await image("web", />1 WORKING</);
+  assert.match(web, />0</);
+  assert.doesNotMatch(web, /Web|Backend|stroke-opacity/);
+  assert.equal(calls("claude").length, 1);
+});
+
 test("standalone Copilot hooks forward only explicit waits and no user content or decisions", async t => {
   const { home, cwd, send, image } = await startPlugin(t, "needs-you");
   const hooks = JSON.parse(readFileSync(join(cwd, "bin", "agent-watch.json"), "utf8")).hooks;
@@ -215,7 +230,7 @@ test("standalone Copilot hooks forward only explicit waits and no user content o
     assert.equal(output, "");
   }
   hook("notification", { notification_type: "permission_prompt" });
-  send("willAppear", "terminal", { cli: true });
+  send("willAppear", "terminal", { cli: true, showProject: true });
   await image("terminal", />IDLE</);
   hook("userPromptSubmitted");
   assert.match(await image("terminal", />WORKING</), />COPILOT CLI</);
@@ -223,8 +238,8 @@ test("standalone Copilot hooks forward only explicit waits and no user content o
   assert.match(await image("terminal", /<rect x="44"/), /stroke-opacity/);
   hook("postToolUse", { toolResult: { textResultForLlm: "private-test-marker" } });
   assert.doesNotMatch(await image("terminal", />WORKING</), /stroke-opacity/);
-  hook("notification", { notification_type: "elicitation_dialog" });
-  await image("terminal", />\?</);
+  hook("notification", { notification_type: "elicitation_dialog", cwd: "/private-test-marker/Tools" });
+  assert.match(await image("terminal", />\?</), />Tools</);
   hook("agentStop");
   assert.doesNotMatch(await image("terminal", />DONE</), /stroke-opacity/);
   hook("sessionEnd");
@@ -274,15 +289,15 @@ test("Codex shares one passive connection, honors newer alerts and clears them o
     assert.deepEqual(params, { threadId: id, includeTurns: false });
     if (server.calls.filter(m => m === "thread/read").length === 1) {
       socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: id, status } }));
-      return { thread: { id, status: { type: "idle" } } };
+      return { thread: { id, status: { type: "idle" }, cwd: "/private-test-marker/Tasks" } };
     }
     return { thread: { id, status, preview: "private-test-marker" } };
   });
   send("willAppear", "codex");
   await image("codex", />SET UP</);
   assert.equal(server.connections(), 0);
-  send("didReceiveSettings", "codex", { codex: true, codexApp: "com.openai.codex" });
-  assert.match(await image("codex", />\?</), />CODEX</);
+  send("didReceiveSettings", "codex", { codex: true, codexApp: "com.openai.codex", showProject: true });
+  assert.match(await image("codex", />Tasks</), />CODEX</);
   assert.deepEqual(server.calls, ["initialize", "initialized", "thread/loaded/list", "thread/loaded/list", "thread/read"]);
   send("willAppear", "both", { codex: true, copilot: true });
   assert.match(await image("both", /1 RUN/), />CODEX</);

@@ -57,6 +57,19 @@
       <p>Only threads loaded on the shared local Codex app server are visible. This does not watch ChatGPT.</p>
     </div>
     <div class="row">
+      <label class="label" for="projectFilter">Project</label>
+      <input id="projectFilter" type="text" maxlength="255" placeholder="All projects" spellcheck="false" aria-describedby="projectHint">
+    </div>
+    <div class="row">
+      <span></span>
+      <label><input id="showProject" type="checkbox">Show project on key</label>
+    </div>
+    <div class="row" id="aliasRow" hidden>
+      <label class="label" for="projectAlias">Short label</label>
+      <input id="projectAlias" type="text" maxlength="10" placeholder="Project name" spellcheck="false">
+    </div>
+    <p id="projectHint">Filter by exact folder or VS Code project name, not a path. Leave blank for all.</p>
+    <div class="row">
       <label class="label" for="motion">Wait border</label>
       <select id="motion">
         <option value="pulse">Pulse</option>

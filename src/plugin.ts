@@ -40,9 +40,14 @@ const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
 
+function wantsProjects(provider: Provider) {
+  return [attention, summary].some(action => [...action.visible.values()].some(({ settings }) =>
+    settings[provider] === true && (settings.showProject === true || !!settings.projectFilter)));
+}
+
 function publish(provider: Provider, data: unknown, failure?: string) {
   const previous = readings[provider];
-  const next = snapshot(provider, data, Date.now(), previous);
+  const next = snapshot(provider, data, Date.now(), previous, wantsProjects(provider));
   if (next.offline && !previous?.offline) {
     streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
   }
@@ -61,8 +66,9 @@ function read(provider: Provider, poll: Poll, start: number) {
       }
       publish(provider, rows, rows ? undefined : "local status connection unavailable");
     };
-    if (provider === "cli") watchCli(controller.signal, report);
-    else watchCodex(streamDeck.info.plugin.version, controller.signal, report);
+    const projects = () => wantsProjects(provider);
+    if (provider === "cli") watchCli(controller.signal, report, projects);
+    else watchCodex(streamDeck.info.plugin.version, controller.signal, report, projects);
     return;
   }
   const [command, ...args] = commands[provider];
