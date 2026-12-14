@@ -116,6 +116,24 @@ that the app is running. In addition to the Stream Deck app's `PATH`, the
 plugin checks the standard VS Code application location, `~/.local/bin`,
 `/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
 
+### ChatGPT desktop and web
+
+**Ordinary ChatGPT chats are not monitored.** As of December 2026, we found
+no documented, opt-in interface for a local plugin to list existing ChatGPT
+chats and track both requests for input and their resolution. Agent Watch
+doesn't scrape windows, read chat history or guess from an app notification.
+
+On macOS, open ChatGPT's [Activity view](https://learn.chatgpt.com/docs/notifications)
+with **Command+Option+U** when available. It can show running chats and those
+waiting for you. Desktop settings also let you enable question and permission
+notifications separately from turn completions.
+
+[Chat, Work and Codex](https://help.openai.com/en/articles/20001275-chatgpt-work-and-codex)
+can share a desktop app without exposing the same events. The Codex key sees
+only threads loaded on its local app server. [Work and Codex hooks](https://learn.chatgpt.com/docs/hooks#hooks-with-cloud-orchestration)
+depend on where the task runs. [API session webhooks](https://developers.openai.com/api/docs/guides/agents-api/sessions/webhooks)
+describe sessions managed through the API, not a feed of personal ChatGPT chats.
+
 ### Standalone Copilot CLI
 
 Enable **Copilot CLI** on an Agent Status key and choose the terminal you use.
@@ -189,8 +207,13 @@ under [Status sources](#status-sources-and-privacy). The status key is not
 required. Codex may contact its service to read your account's [rate
 limits](https://learn.chatgpt.com/docs/app-server#6-rate-limits-chatgpt).
 
-Only the Codex allowance is shown, not ordinary ChatGPT chats, credit balances,
-or model-specific buckets. Windows are matched by duration (300 or 10,080
+Agent Watch displays only the bucket reported by Codex, not a separate
+ChatGPT estimate, credit balance or model-specific bucket. On plans with a
+[shared ChatGPT and Codex allowance](https://help.openai.com/en/articles/20001625-understanding-chatgpt-and-codex-usage-limits),
+the reading can reflect both services. Compare it with **Settings > Usage**
+in ChatGPT; don't add the two readings together.
+
+Windows are matched by duration (300 or 10,080
 minutes), not by position. Either may be **N/A**. Visible keys share one
 `account/rateLimits/read` request every five minutes and at the next reported
 reset, with backoff on errors. A Usage key alone does not list threads.
