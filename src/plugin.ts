@@ -7,9 +7,13 @@ import streamDeck, {
   type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
+import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
 import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
-import { parseUsage, usageDefaults, usageError, usageFile, type UsageData, type UsageSettings, type UsageSnapshot } from "./usage.ts";
+import {
+  parseCopilotUsage, parseUsage, usageDefaults, usageError, usageFile,
+  type UsageData, type UsageOptions, type UsageSettings, type UsageSnapshot,
+} from "./usage.ts";
 
 const commands = {
   copilot: ["code", "agent", "ps", "--json", "--log", "off"],
@@ -103,14 +107,52 @@ function tick() {
   if (polls.size) timer = setTimeout(tick, 250);
 }
 
-type UsageSource = { data: UsageData; next: number; delay: number };
+type UsageSource = { data: UsageData; next: number; delay: number; pending?: AbortController };
 const accounts = new Map<string, UsageSource>();
+const copilotInterval = 5 * 60_000;
+const claudeInterval = 5_000;
 let usageTimer: NodeJS.Timeout | undefined;
 
-function readUsage(account: string, source: UsageSource) {
+function readUsage(key: string, options: UsageOptions, source: UsageSource) {
   source.next = Infinity;
-  readFile(join(homedir(), usageFile(account)), "utf8", (error, contents) => {
-    if (accounts.get(account) !== source) return;
+  const copilot = options.provider === "copilot";
+  function complete(data: UsageSnapshot | undefined) {
+    if (accounts.get(key) !== source) return;
+    delete source.pending;
+    const now = Date.now();
+    if (!data) {
+      if (source.data !== "OFFLINE") {
+        streamDeck.logger.warn(copilot
+          ? "Cannot read Copilot usage. Check that GitHub Copilot CLI is installed and signed in."
+          : "Cannot read Claude usage. Check the status-line helper and account alias.");
+      }
+      source.data = "OFFLINE";
+      source.next = now + source.delay;
+      source.delay = Math.min(copilot ? 15 * 60_000 : 60_000, source.delay * 2);
+      return;
+    }
+    source.data = data;
+    source.delay = copilot ? copilotInterval : claudeInterval;
+    source.next = now + source.delay;
+    if (copilot) {
+      for (const limit of Object.values(data.rate_limits)) {
+        const reset = limit.resets_at;
+        if (reset !== undefined && reset * 1_000 > now) source.next = Math.min(source.next, reset * 1_000);
+      }
+    }
+  }
+
+  if (copilot) {
+    const controller = new AbortController();
+    source.pending = controller;
+    // RPC errors can contain account information. Only report the fixed diagnostic above.
+    void readCopilotQuota(path, controller.signal).then(
+      result => complete(parseCopilotUsage(result, Date.now())),
+      () => complete(undefined),
+    );
+    return;
+  }
+  readFile(join(homedir(), usageFile(options.account)), "utf8", (error, contents) => {
     let data: UsageSnapshot | undefined;
     if (!error) {
       try {
@@ -119,15 +161,7 @@ function readUsage(account: string, source: UsageSource) {
         if (!(cause instanceof SyntaxError)) throw cause;
       }
     }
-    if (data) {
-      source.data = data;
-      source.delay = 5_000;
-    } else {
-      if (source.data !== "OFFLINE") streamDeck.logger.warn("Cannot read Claude usage. Check the status-line helper and account alias.");
-      source.data = "OFFLINE";
-    }
-    source.next = Date.now() + source.delay;
-    if (!data) source.delay = Math.min(60_000, source.delay * 2);
+    complete(data);
   });
 }
 
@@ -143,18 +177,22 @@ function tickUsage() {
       draw(display, renderUsageKey(usageDefaults, "CHECKING", now));
       continue;
     }
-    const { account } = options;
-    active.add(account);
-    let source = accounts.get(account);
+    const key = options.provider === "copilot" ? "copilot" : `claude:${options.account}`;
+    active.add(key);
+    let source = accounts.get(key);
     if (!source) {
-      source = { data: "CHECKING", next: now, delay: 5_000 };
-      accounts.set(account, source);
+      const delay = options.provider === "copilot" ? copilotInterval : claudeInterval;
+      source = { data: "CHECKING", next: now, delay };
+      accounts.set(key, source);
     }
-    if (now >= source.next) readUsage(account, source);
+    if (now >= source.next) readUsage(key, options, source);
     draw(display, renderUsageKey(options, source.data, now));
   }
-  for (const account of accounts.keys()) {
-    if (!active.has(account)) accounts.delete(account);
+  for (const [key, source] of accounts) {
+    if (!active.has(key)) {
+      accounts.delete(key);
+      source.pending?.abort();
+    }
   }
   if (active.size) usageTimer = setTimeout(tickUsage, 1_000);
 }

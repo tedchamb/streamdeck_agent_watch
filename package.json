@@ -1,6 +1,6 @@
 {
   "name": "streamdeck-agent-watch",
-  "version": "0.3.2",
+  "version": "0.4.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -13,7 +13,8 @@
     "package": "npm run build && streamdeck pack com.tedchamb.agent-watch.sdPlugin --no-update-check --output dist --force"
   },
   "dependencies": {
-    "@elgato/streamdeck": "^3.0.8"
+    "@elgato/streamdeck": "^3.0.8",
+    "vscode-jsonrpc": "^10.0.0"
   },
   "devDependencies": {
     "@elgato/cli": "^1.10.7",

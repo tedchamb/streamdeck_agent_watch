@@ -2,14 +2,21 @@ import { isRecord } from "./status.ts";
 
 const windows = ["five_hour", "seven_day"] as const;
 type Window = typeof windows[number];
+export const copilotLimits = [
+  { id: "premium_interactions", name: "Premium interactions" },
+  { id: "chat", name: "Chat" },
+  { id: "completions", name: "Code completions" },
+] as const;
+type CopilotLimit = typeof copilotLimits[number]["id"];
 type Limit = { used_percentage: number; resets_at?: number };
-export type UsageSnapshot = { observedAt: number; rate_limits: Partial<Record<Window, Limit>> };
+export type UsageSnapshot = { observedAt: number; rate_limits: Partial<Record<Window | CopilotLimit, Limit>> };
 export type UsageData = UsageSnapshot | "CHECKING" | "OFFLINE";
 
 export type UsageOptions = {
-  provider: "off" | "claude";
+  provider: "off" | "claude" | "copilot";
   account: string;
   window: Window;
+  copilotLimit: CopilotLimit;
   remaining: boolean;
   warning: number;
   critical: number;
@@ -18,7 +25,7 @@ export type UsageOptions = {
 };
 export type UsageSettings = Partial<UsageOptions>;
 export const usageDefaults: UsageOptions = {
-  provider: "off", account: "default", window: "five_hour", remaining: false,
+  provider: "off", account: "default", window: "five_hour", copilotLimit: "premium_interactions", remaining: false,
   warning: 75, critical: 90, warningColor: "#ffcb54", criticalColor: "#ff777b",
 };
 
@@ -27,9 +34,13 @@ export function validAccount(account: string) {
 }
 
 export function usageError(options: UsageOptions) {
-  if (!validAccount(options.account)) return "Use a short account alias: a-z, 0-9, - or _, starting with a letter or number.";
-  if (!windows.includes(options.window) || !["off", "claude"].includes(options.provider) || typeof options.remaining !== "boolean") {
-    return "Reselect the provider, window and display mode.";
+  if (options.provider === "claude" && !validAccount(options.account)) {
+    return "Use a short account alias: a-z, 0-9, - or _, starting with a letter or number.";
+  }
+  if (!["off", "claude", "copilot"].includes(options.provider) || typeof options.remaining !== "boolean" ||
+    (options.provider === "claude" && !windows.includes(options.window)) ||
+    (options.provider === "copilot" && !copilotLimits.some(limit => limit.id === options.copilotLimit))) {
+    return "Reselect the provider, limit and display mode.";
   }
   const { warning, critical } = options;
   if (!Number.isFinite(warning) || !Number.isFinite(critical) || warning < 0 || warning >= critical || critical > 100) {
@@ -69,7 +80,41 @@ export function parseUsage(input: unknown, collectedAt?: number): UsageSnapshot 
   return result;
 }
 
-export function usageReading(data: UsageData, window: Window, now: number) {
+export function parseCopilotUsage(input: unknown, observedAt: number): UsageSnapshot | undefined {
+  if (!isRecord(input) || !isRecord(input.quotaSnapshots)) return undefined;
+  const result: UsageSnapshot = { observedAt, rate_limits: {} };
+  for (const { id } of copilotLimits) {
+    const quota = input.quotaSnapshots[id];
+    if (!isRecord(quota) || quota.isUnlimitedEntitlement === true) continue;
+    const { entitlementRequests, usedRequests, remainingPercentage, resetDate } = quota;
+    // A zero allowance or the SDK's -1 (unlimited) is not an unused, finite quota.
+    if (entitlementRequests != null && (typeof entitlementRequests !== "number" ||
+      !Number.isFinite(entitlementRequests) || entitlementRequests <= 0)) continue;
+    let used: number;
+    if (remainingPercentage != null) {
+      if (typeof remainingPercentage !== "number" || !Number.isFinite(remainingPercentage) ||
+        remainingPercentage < 0 || remainingPercentage > 100) continue;
+      used = 100 - remainingPercentage;
+    } else if (typeof entitlementRequests === "number" && typeof usedRequests === "number" &&
+      Number.isFinite(usedRequests) && usedRequests >= 0) {
+      used = Math.min(100, usedRequests / entitlementRequests * 100);
+    } else {
+      continue;
+    }
+
+    const limit: Limit = { used_percentage: used };
+    if (resetDate != null) {
+      if (typeof resetDate !== "string" || !/^\d{4}-\d{2}-\d{2}(?:T|$)/.test(resetDate)) continue;
+      const reset = Date.parse(resetDate);
+      if (!Number.isFinite(reset)) continue;
+      limit.resets_at = reset / 1_000;
+    }
+    result.rate_limits[id] = limit;
+  }
+  return result;
+}
+
+export function usageReading(data: UsageData, window: Window | CopilotLimit, now: number) {
   if (typeof data === "string") return data;
   const limit = data.rate_limits[window];
   if (!limit) return "N/A";

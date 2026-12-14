@@ -28,7 +28,10 @@ for (const input of Object.keys(metafile.inputs)) {
   const name = input.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)/)?.[1];
   if (name) packages.add(name);
 }
-const notices = [...packages].sort().map(name => `${name}\n${readFileSync(`node_modules/${name}/LICENSE`, "utf8")}`);
+const notices = [...packages].sort().map(name => {
+  const files = name === "vscode-jsonrpc" ? ["License.txt", "thirdpartynotices.txt"] : ["LICENSE"];
+  return [name, ...files.map(file => readFileSync(`node_modules/${name}/${file}`, "utf8"))].join("\n");
+});
 writeFileSync(`${bin}/THIRD-PARTY-NOTICES.txt`, notices.join("\n\n"));
 
 writeFileSync(`${imgs}/setup.svg`, renderKey({}, {}, 0));
