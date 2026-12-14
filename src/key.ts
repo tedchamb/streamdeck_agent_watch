@@ -1,10 +1,14 @@
-import { providers, summarize, type Cursor, type Readings, type Settings } from "./status.ts";
+import { providers, summarize, type Cursor, type Provider, type Readings, type Settings } from "./status.ts";
 import { resetIn, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
 
 const amber = "#ffcb54";
 const blue = "#74d6ff";
 const gray = "#a1acb7";
 const lock = '<path d="M54 65V54a18 18 0 0 1 36 0v11" fill="none" stroke="currentColor" stroke-width="7"/><rect x="44" y="62" width="56" height="42" rx="7"/><path d="M72 80v9" stroke="#261a06" stroke-width="7" stroke-linecap="round"/>';
+
+function providerLabel(provider: Provider) {
+  return provider === "cli" ? "COPILOT CLI" : provider.toUpperCase();
+}
 
 function text(label: string, y: number, size: number) {
   return `<text x="72" y="${y}" font-size="${size}">${label}</text>`;
@@ -16,7 +20,7 @@ function key(label: string, symbol: string, caption: string, color: string, opac
     `<rect x="5" y="5" width="134" height="134" rx="19" fill="none" stroke="${amber}" stroke-width="7" ${stroke}/>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" viewBox="0 0 144 144" font-family="Helvetica" font-weight="bold" text-anchor="middle">
     <rect width="144" height="144" fill="${border ? "#261a06" : "#080c11"}"/>
-    ${border}<g fill="#f3f7fa">${text(label, 30, label.length > 10 ? 16 : 18)}</g>
+    ${border}<g fill="#f3f7fa">${text(label, 30, label.length > 12 ? 13 : label.length > 10 ? 16 : 18)}</g>
     <g color="${color}" fill="${color}">${symbol}${text(caption, 126, caption.length > 10 ? 16 : 18)}</g>
   </svg>`;
 }
@@ -37,7 +41,7 @@ function borderOpacity(motion: Settings["motion"], now: number) {
 export function attentionView(settings: Settings, readings: Readings, now: number, cursor?: Cursor) {
   const selected = providers.filter(provider => settings[provider] === true);
   const summary = summarize(selected, readings, now, cursor);
-  const label = selected.length === 1 ? selected[0]!.toUpperCase() : "AGENTS";
+  const label = selected.length === 1 ? providerLabel(selected[0]!) : "AGENTS";
   return { ...summary, label, providerCount: selected.length, motion: settings.motion };
 }
 
@@ -55,7 +59,7 @@ export function renderAttention(view: ReturnType<typeof attentionView>, now: num
       : text("NEEDS", 69, 30) + text("YOU", 100, 30);
     const caption = elapsed(now - first.since) + (working ? `  ${count} RUN` : "");
     const border = first.snoozedUntil > now ? "snoozed" : borderOpacity(view.motion, now);
-    return key(first.provider.toUpperCase() + more, symbol, caption, amber, border);
+    return key(providerLabel(first.provider) + more, symbol, caption, amber, border);
   }
   if (failed) return key(label, text("X", 101, 78), working ? `${count} WORKING` : "FAILED", "#ff777b");
   if (working) return key(offline ? "WORKING" : label, text(count, 103, working > 9 ? 66 : 86),

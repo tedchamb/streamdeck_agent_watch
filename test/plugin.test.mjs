@@ -173,6 +173,36 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   assert.equal(calls("open").length, 2);
 });
 
+test("standalone Copilot hooks forward only explicit waits and no user content or decisions", async t => {
+  const { home, cwd, send, image } = await startPlugin(t, "needs-you");
+  const hooks = JSON.parse(readFileSync(join(cwd, "bin", "agent-watch.json"), "utf8")).hooks;
+  assert.ok(!hooks.permissionRequest && !hooks.preToolUse);
+  function hook(event, extra = {}) {
+    const row = { sessionId: "private-test-marker", timestamp: Date.now(), prompt: "private-test-marker", ...extra };
+    const output = execFileSync(process.execPath, [join(cwd, "bin/copilot-hook.js"), event], {
+      cwd: home, env: { HOME: home }, input: JSON.stringify(row), encoding: "utf8",
+    });
+    assert.equal(output, "");
+  }
+  hook("notification", { notification_type: "permission_prompt" });
+  send("willAppear", "terminal", { cli: true });
+  await image("terminal", />IDLE</);
+  hook("userPromptSubmitted");
+  assert.match(await image("terminal", />WORKING</), />COPILOT CLI</);
+  hook("notification", { notification_type: "permission_prompt", message: "private-test-marker" });
+  assert.match(await image("terminal", /<rect x="44"/), /stroke-opacity/);
+  hook("postToolUse", { toolResult: { textResultForLlm: "private-test-marker" } });
+  assert.doesNotMatch(await image("terminal", />WORKING</), /stroke-opacity/);
+  hook("notification", { notification_type: "elicitation_dialog" });
+  await image("terminal", />\?</);
+  hook("agentStop");
+  assert.doesNotMatch(await image("terminal", />DONE</), /stroke-opacity/);
+  hook("sessionEnd");
+  hook("notification", { notification_type: "permission_prompt", timestamp: Date.now() - 60_000 });
+  await image("terminal", />IDLE</);
+  send("willDisappear", "terminal");
+});
+
 async function codexServer(t, home, respond) {
   const listener = createServer();
   const server = new WebSocketServer({ server: listener });
