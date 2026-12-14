@@ -63,14 +63,16 @@ cat "$HOME/${command}.json"
     const execFile = cp.execFile;
     cp.execFile = (file, args, options, done) => {
       if (file !== "/usr/bin/open") return execFile(file, args, options, done);
-      require("node:fs").appendFileSync(process.env.HOME + "/open.calls", args.join(" ") + "\\n");
+      process.send(args.join(" "));
       done(null);
     };
   `);
   const plugin = spawn(process.execPath, [
     "--require", mockFocus, manifest.CodePath, "-port", String(server.address().port), "-pluginUUID", "test",
     "-registerEvent", "registerPlugin", "-info", JSON.stringify(info),
-  ], { cwd, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdio: "inherit" });
+  ], { cwd, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  const opened = [];
+  plugin.on("message", target => opened.push(target));
   t.after(() => {
     if (plugin.exitCode === null) plugin.kill();
     for (const client of server.clients) client.terminate();
@@ -87,6 +89,13 @@ cat "$HOME/${command}.json"
     const payload = { controller: "Keypad", settings, coordinates: { column: 0, row: 0 }, isInMultiAction: false };
     socket.send(JSON.stringify({ event, action: `${id}.${name}`, context, device: "deck", payload }));
   }
+  async function tapToFocus(context) {
+    // Stream Deck and Codex use independent sockets; a later Codex message can overtake a tap.
+    const focused = once(plugin, "message", { signal });
+    send("keyDown", context);
+    send("keyUp", context);
+    await focused;
+  }
   async function image(context, pattern) {
     for (;;) {
       const message = await next();
@@ -100,7 +109,7 @@ cat "$HOME/${command}.json"
   }
 
   assert.equal((await next()).event, "registerPlugin");
-  return { home, cwd, calls, update, busy, send, image };
+  return { home, cwd, calls, update, busy, send, image, opened, tapToFocus };
 }
 
 test("installed bundle polls only visible opted-in sources, shares reads, alerts, and recovers", async t => {
@@ -142,7 +151,7 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
 });
 
 test("packaged Agent Status keys focus only allowed apps, share snooze, and cancel a hidden key's hold", async t => {
-  const { home, calls, update, send, image } = await startPlugin(t, "needs-you");
+  const { home, opened, tapToFocus, update, send, image } = await startPlugin(t, "needs-you");
   writeFileSync(join(home, "code.json"), JSON.stringify([
     { provider: "copilot", resource: "private-test-marker", status: 24 },
   ]));
@@ -151,13 +160,11 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   await image("all", />NEEDS</);
   send("didReceiveSettings", "all", { copilot: true, claude: true, claudeApp: "com.mitchellh.ghostty" });
   await image("all", />COPILOT \+1</);
-  send("keyDown", "all");
-  send("keyUp", "all");
+  await tapToFocus("all");
   await image("all", />COPILOT 1\/2</);
-  send("keyDown", "all");
-  send("keyUp", "all");
+  await tapToFocus("all");
   await image("all", />CLAUDE 2\/2</);
-  assert.deepEqual(calls("open"), ["-b com.microsoft.VSCode", "-b com.mitchellh.ghostty"]);
+  assert.deepEqual(opened, ["-b com.microsoft.VSCode", "-b com.mitchellh.ghostty"]);
 
   send("willAppear", "claude", { claude: true });
   await image("claude", />\?</);
@@ -170,7 +177,7 @@ test("packaged Agent Status keys focus only allowed apps, share snooze, and canc
   await delay(850);
   send("willAppear", "claude", { claude: true });
   assert.match(await image("claude", />CLAUDE</), /stroke-dasharray/);
-  assert.equal(calls("open").length, 2);
+  assert.equal(opened.length, 2);
 });
 
 test("Agent Summary shares reads and snoozes with Agent Status without counting waits as work", async t => {
@@ -278,7 +285,7 @@ async function codexServer(t, home, respond) {
 }
 
 test("Codex shares one passive connection, honors newer alerts and clears them on disconnect", async t => {
-  const { home, send, image, calls } = await startPlugin(t, "needs-you");
+  const { home, send, image, opened, tapToFocus } = await startPlugin(t, "needs-you");
   const id = "private-test-marker";
   let status = { type: "active", activeFlags: ["waitingOnUserInput"] };
   const server = await codexServer(t, home, (method, params, socket) => {
@@ -303,13 +310,12 @@ test("Codex shares one passive connection, honors newer alerts and clears them o
   assert.match(await image("both", /1 RUN/), />CODEX</);
   assert.equal(server.connections(), 1);
   const [socket] = server.clients;
-  send("keyDown", "codex");
-  send("keyUp", "codex");
+  await tapToFocus("codex");
+  assert.deepEqual(opened, ["-b com.openai.codex"]);
   socket.send(JSON.stringify({ method: "item/tool/requestUserInput", id: 88, params: {} }));
   status = { type: "active", activeFlags: ["waitingOnApproval"] };
   socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: id, status } }));
   assert.match(await image("codex", /<rect x="44"/), /stroke-opacity/);
-  assert.deepEqual(calls("open"), ["-b com.openai.codex"]);
   socket.terminate();
   assert.doesNotMatch(await image("codex", />OFFLINE</), /stroke-opacity/);
   assert.match(await image("both", /1 OFFLINE/), />WORKING</);
