@@ -38,6 +38,8 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
   const socket = new WebSocket(`ws://127.0.0.1:${port}`);
 
   function validate(options: UsageOptions) {
+    document.querySelector<HTMLElement>("#windowUsage")!.hidden = options.provider !== "claude" && options.provider !== "codex";
+    document.querySelector<HTMLElement>("#codexHint")!.hidden = options.provider !== "codex";
     document.querySelector<HTMLElement>("#claudeUsage")!.hidden = options.provider !== "claude";
     document.querySelector<HTMLElement>("#claudeSetup")!.hidden = options.provider !== "claude";
     document.querySelector<HTMLElement>("#copilotUsage")!.hidden = options.provider !== "copilot";
@@ -94,7 +96,7 @@ function connectElgatoStreamDeckSocket(port: string, uuid: string, event: string
         return;
       }
       const options: UsageOptions = {
-        provider: provider === "copilot" || provider === "claude" ? provider : "off",
+        provider: provider === "copilot" || provider === "claude" || provider === "codex" ? provider : "off",
         copilotLimit: limit?.id ?? usageDefaults.copilotLimit,
         account: input("account").value,
         window: select("window").value === "seven_day" ? "seven_day" : "five_hour",

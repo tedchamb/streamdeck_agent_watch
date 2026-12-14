@@ -1,11 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderUsageKey } from "../src/key.ts";
-import { parseCopilotUsage, parseUsage, usageDefaults, usageError, usageReading } from "../src/usage.ts";
+import { parseCodexUsage, parseCopilotUsage, parseUsage, usageDefaults, usageError, usageReading } from "../src/usage.ts";
 
 const now = 1_800_000_000_000;
 const options = { ...usageDefaults, provider: "claude" };
 const sample = rate_limits => parseUsage({ rate_limits }, now);
+
+test("Codex picks its own bucket and matches durations, not primary and secondary positions", () => {
+  const short = { windowDurationMins: 300, usedPercent: 100, resetsAt: now / 1000 + 60 };
+  const week = { windowDurationMins: 10_080, usedPercent: 0, resetsAt: null };
+  const data = parseCodexUsage({
+    rateLimits: { primary: { ...short, usedPercent: 4 } },
+    rateLimitsByLimitId: { codex: { primary: week, secondary: short }, other: { primary: short } },
+  }, now);
+  const config = { ...usageDefaults, provider: "codex" };
+  const key = renderUsageKey(config, data, now);
+  assert.match(key, />CODEX 5H</);
+  assert.match(key, />100%</);
+  assert.match(key, />IN 1m</);
+  assert.equal(usageReading(data, "five_hour", now + 60_000), "STALE");
+  assert.equal(usageReading(data, "seven_day", now + 60_000).used_percentage, 0);
+  const legacy = parseCodexUsage({ rateLimits: { secondary: week } }, now);
+  assert.equal(usageReading(legacy, "five_hour", now), "N/A");
+  assert.equal(usageReading(legacy, "seven_day", now).used_percentage, 0);
+  for (const input of [
+    { rateLimits: { limitId: "other", primary: short } },
+    { rateLimitsByLimitId: { other: { primary: short } } },
+    { rateLimits: { primary: { ...short, windowDurationMins: 15 } } },
+    { rateLimits: { primary: { ...short, usedPercent: -1 } } },
+  ]) assert.equal(usageReading(parseCodexUsage(input, now), "five_hour", now), "N/A");
+  assert.equal(parseCodexUsage({ error: "signed out" }, now), undefined);
+});
 
 test("Copilot prefers the reported percentage left, keeps account limits separate, and expires at the reported reset", () => {
   const resetDate = new Date(now + 3_600_000).toISOString();

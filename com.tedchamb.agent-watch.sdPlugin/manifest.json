@@ -5,7 +5,7 @@
   "Category": "Agent Watch",
   "Author": "tedchamb",
   "Description": "Watch Copilot, Claude Code and Codex activity, input requests and supported account limits on your Mac.",
-  "Version": "0.5.1.0",
+  "Version": "0.6.0.0",
   "Icon": "imgs/plugin",
   "CategoryIcon": "imgs/category",
   "CodePath": "bin/plugin.js",
@@ -46,7 +46,7 @@
     {
       "UUID": "com.tedchamb.agent-watch.usage",
       "Name": "Usage",
-      "Tooltip": "Track a GitHub Copilot account quota or a Claude Code 5-hour or weekly limit and its reset time.",
+      "Tooltip": "Track a GitHub Copilot quota or a Claude Code or Codex 5-hour or weekly limit and its reset time.",
       "Icon": "imgs/usage",
       "Controllers": [
         "Keypad"
