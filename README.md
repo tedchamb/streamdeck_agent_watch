@@ -120,7 +120,10 @@ Codex, then show them again. This clears Codex snoozes.
 If a key says **OFFLINE**, check that the corresponding command works and
 that the app is running. In addition to the Stream Deck app's `PATH`, the
 plugin checks the standard VS Code application location, `~/.local/bin`,
-`/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically.
+`/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically. If the
+VS Code or Claude status command keeps failing, retries start after two
+seconds and double up to one minute. A successful check restores normal
+polling. Hide and show the last key watching that source to retry immediately.
 
 ### ChatGPT desktop and web
 

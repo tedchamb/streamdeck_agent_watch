@@ -51,6 +51,12 @@ export type Snapshot = {
 };
 export type Readings = Partial<Record<Provider, Snapshot>>;
 
+export function statusRetryDelay(reading: Snapshot, previous = 0) {
+  // A partially available host can still have live alerts that need frequent updates.
+  if (!reading.offline || reading.sessions.size) return 0;
+  return Math.min(60_000, Math.max(2_000, previous * 2));
+}
+
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }

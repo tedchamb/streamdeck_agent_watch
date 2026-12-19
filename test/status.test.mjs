@@ -3,11 +3,27 @@ import test from "node:test";
 import { AttentionControls } from "../src/controls.ts";
 import { hookState } from "../src/copilot-cli.ts";
 import { renderKey } from "../src/key.ts";
-import { focusApp, snapshot, summarize } from "../src/status.ts";
+import { focusApp, snapshot, statusRetryDelay, summarize } from "../src/status.ts";
 
 const both = { copilot: true, claude: true };
 const session = (resource, status) => ({ provider: "copilot", resource, status });
 const question = { sessionId: "a", status: "waiting", waitingFor: "input needed" };
+
+test("persistent command failures back off for ten minutes without slowing live or recovered hosts", () => {
+  const offline = snapshot("copilot", undefined, 0);
+  let retry = 0, attempts = 0;
+  for (let now = 0; now < 600_000; now += retry) {
+    retry = statusRetryDelay(offline, retry);
+    assert.ok(retry > 0 && retry <= 60_000);
+    attempts++;
+  }
+  assert.ok(attempts <= 15);
+  for (const rows of [[], [session("active", 24), { error: "unavailable", sessions: [] }]]) {
+    const recovered = statusRetryDelay(snapshot("copilot", rows, 600_000), retry);
+    assert.equal(recovered, 0);
+    assert.equal(statusRetryDelay(offline, recovered), 2_000);
+  }
+});
 
 function makeKey(settings, readings) {
   const key = new AttentionControls(settings, readings);
