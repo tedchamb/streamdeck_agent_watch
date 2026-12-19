@@ -7,7 +7,9 @@ import { isRecord, projectName } from "./status.ts";
 
 type Thread = { id: string; status: unknown; project: string | undefined };
 type Report = (threads: Thread[] | undefined) => void;
+type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
 type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
+const maxThreadReads = 8;
 
 export function watchCodex(version: string, signal: AbortSignal, report: Report, projects: () => boolean) {
   openCodex(version, signal, { kind: "status", report, projects });
@@ -32,7 +34,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     createConnection: () => connect({ path }), handshakeTimeout: 2_500, perMessageDeflate: false,
   });
   const threads = new Map<string, Thread>();
-  const pending = new Map<number, (result: unknown) => void>();
+  const pending = new Map<number, Pending>();
   let sequence = 0;
   let closed = false;
   let timer = setTimeout(stop, 2_500);
@@ -41,6 +43,8 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   function close() {
     closed = true;
     clearTimeout(timer);
+    for (const request of pending.values()) clearTimeout(request.timeout);
+    pending.clear();
     signal.removeEventListener("abort", stop);
     socket.terminate();
   }
@@ -53,8 +57,20 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
 
   function request(method: string, params: object, receive: (result: unknown) => void) {
     const id = ++sequence;
-    pending.set(id, receive);
+    const entry: Pending = { receive };
+    if (method === "thread/read") {
+      entry.timeout = setTimeout(() => resolve(id, undefined), 2_500);
+    }
+    pending.set(id, entry);
     socket.send(JSON.stringify({ id, method, params }));
+  }
+
+  function resolve(id: number, result: unknown) {
+    const entry = pending.get(id);
+    if (!entry) return;
+    pending.delete(id);
+    clearTimeout(entry.timeout);
+    entry.receive(result);
   }
 
   function update(id: string, status: unknown) {
@@ -88,20 +104,27 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       for (const id of threads.keys()) {
         if (!loaded.has(id) && !changed.has(id)) threads.delete(id);
       }
-      for (const id of loaded) {
-        if (changed.has(id)) continue;
-        // Metadata only: never resume a thread, subscribe to its turns or answer a request.
-        request("thread/read", { threadId: id, includeTurns: false }, result => {
-          const thread = isRecord(result) ? result.thread : undefined;
-          // A newer notification can arrive before the reply to an older read.
-          const match = isRecord(thread) && thread.id === id ? thread : undefined;
-          if (!changed.has(id)) update(id, match?.status);
-          const current = threads.get(id);
-          if (current) current.project = task.kind === "status" && task.projects() ? projectName(match?.cwd) : undefined;
-          if (!pending.size) finish();
-        });
+      clearTimeout(timer);
+      const queue = loaded.values();
+      function pump() {
+        while (pending.size < maxThreadReads) {
+          const { value: id, done } = queue.next();
+          if (done) break;
+          if (changed.has(id)) continue;
+          // Metadata only: never resume a thread, subscribe to its turns or answer a request.
+          request("thread/read", { threadId: id, includeTurns: false }, result => {
+            const thread = isRecord(result) ? result.thread : undefined;
+            const match = isRecord(thread) && thread.id === id ? thread : undefined;
+            // A timeout marks only this thread unavailable. Newer notifications still win.
+            if (!changed.has(id)) update(id, match?.status);
+            const current = threads.get(id);
+            if (current) current.project = task.kind === "status" && task.projects() ? projectName(match?.cwd) : undefined;
+            pump();
+          });
+        }
+        if (!pending.size) finish();
       }
-      if (!pending.size) finish();
+      pump();
     }
     request("thread/loaded/list", {}, page);
   }
@@ -151,9 +174,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       else update(params.threadId, params.status);
       task.report([...threads.values()]);
     } else if (typeof message.id === "number") {
-      const receive = pending.get(message.id);
-      pending.delete(message.id);
-      receive?.(message.result);
+      resolve(message.id, message.result);
     }
   });
 }
