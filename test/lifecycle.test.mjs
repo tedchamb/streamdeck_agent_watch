@@ -99,6 +99,9 @@ test("Claude cache reads stop with the last key and resume from a fresh reading"
   files[1].reply(null, report(19));
   tick(1_000);
   assert.match(fresh.images.at(-1), />19%</);
+  fresh.hide();
+  tick(60_000);
+  assert.equal(files.length, 2);
 });
 
 test("status commands cancel on last-key removal and restart without previous retry delays", t => {
@@ -123,6 +126,7 @@ test("status commands cancel on last-key removal and restart without previous re
   assert.equal(commands.length - 1, 14);
   fresh.hide();
   const before = commands.length;
-  key("needs-you", "alert", settings);
+  const restarted = key("needs-you", "alert", settings);
+  assert.match(restarted.images.at(-1), />CHECKING</);
   assert.equal(commands.length, before + 1);
 });
