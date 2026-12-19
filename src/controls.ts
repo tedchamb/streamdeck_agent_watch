@@ -5,6 +5,7 @@ const holdMs = 700;
 const snoozeMs = 5 * 60_000;
 
 export class AttentionControls {
+  nextFrame = 0;
   private readonly settings: Settings;
   private readonly readings: Readings;
   private shown: Wait | undefined;
@@ -20,6 +21,11 @@ export class AttentionControls {
     const view = attentionView(this.settings, this.readings, now, this.cursor);
     this.cursor = view.current;
     this.shown = view.first;
+    this.nextFrame = view.nextChange;
+    if (view.first) {
+      if (view.first.snoozedUntil <= now && view.motion !== "steady") this.nextFrame = now;
+      else if (!summary) this.nextFrame = Math.min(this.nextFrame, now + 1_000 - (now - view.first.since) % 1_000);
+    }
     return renderAttention(view, now, summary);
   }
 

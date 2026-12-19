@@ -1,5 +1,5 @@
 import { projectName, providers, summarize, type Cursor, type Provider, type Readings, type Settings } from "./status.ts";
-import { resetIn, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
+import { resetIn, usageLifetime, usageReading, type UsageData, type UsageOptions } from "./usage.ts";
 
 const amber = "#ffcb54";
 const blue = "#74d6ff";
@@ -90,9 +90,23 @@ const usageLabels = {
   premium_interactions: "COPILOT PREM", chat: "COPILOT CHAT", completions: "COPILOT CODE",
 };
 
+function usageLimit(options: UsageOptions) {
+  return options.provider === "copilot" ? options.copilotLimit : options.window;
+}
+
+export function nextUsageFrame(options: UsageOptions, data: UsageData, now: number) {
+  if (typeof data === "string") return Infinity;
+  const reading = usageReading(data, usageLimit(options), now);
+  if (typeof reading === "string") return now < data.observedAt ? data.observedAt : Infinity;
+  const expires = data.observedAt + usageLifetime;
+  if (reading.resets_at === undefined) return expires;
+  const remaining = reading.resets_at * 1_000 - now;
+  return Math.min(expires, now + (remaining % 60_000 || 60_000));
+}
+
 export function renderUsageKey(options: UsageOptions, data: UsageData, now: number) {
   if (options.provider === "off") return key("USAGE", text("%", 97, 72), "SET UP", blue);
-  const limit = options.provider === "copilot" ? options.copilotLimit : options.window;
+  const limit = usageLimit(options);
   const label = options.provider === "codex" ? (options.window === "five_hour" ? "CODEX 5H" : "CODEX 7D") : usageLabels[limit];
   const reading = usageReading(data, limit, now);
   if (typeof reading === "string") {
