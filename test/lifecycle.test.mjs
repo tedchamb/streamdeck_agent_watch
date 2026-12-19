@@ -79,6 +79,19 @@ test("static status keys render once per appearance or update and go offline at 
   assert.match(displays[0].images.at(-1), />OFFLINE</);
 });
 
+test("a healthy command polls every two seconds and shows a new wait on the next frame", t => {
+  const { key, commands, tick } = deck(t);
+  const display = key("needs-you", "status", { claude: true });
+  commands[0].reply(null, "[]");
+  tick(1_750);
+  assert.match(display.images.at(-1), />IDLE</);
+  assert.equal(commands.length, 1);
+  tick(250);
+  commands[1].reply(null, JSON.stringify([{ sessionId: "a", status: "waiting", waitingFor: "input needed" }]));
+  tick(250);
+  assert.match(display.images.at(-1), />\?</);
+});
+
 test("quota completion dispatches immediately and static keys skip renders until the countdown changes", async t => {
   const { key, quotas, renders, tick } = deck(t);
   const displays = Array.from({ length: 32 }, (_, i) => key("usage", String(i), { provider: "copilot" }));
