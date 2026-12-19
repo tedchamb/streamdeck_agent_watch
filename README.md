@@ -110,7 +110,9 @@ chats. Don't assume every IDE or desktop session uses the shared server.
 Agent Watch listens for status changes and checks loaded thread summaries
 without requesting turns. It discards previews and titles, never resumes a
 thread, and never responds to server requests. If one thread's summary times
-out, other threads remain visible while the next check retries it.
+out, other threads remain visible. **1 OFFLINE** counts the affected source,
+not the number of missing threads. The plugin retries after a late reply
+or reconnects if all eight read slots stall.
 
 If a key says **OFFLINE**, check that the corresponding command works and
 that the app is running. In addition to the Stream Deck app's `PATH`, the

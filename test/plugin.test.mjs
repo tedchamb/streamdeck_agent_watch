@@ -334,25 +334,50 @@ test("Codex bounds concurrent reads and keeps healthy threads when one reply sta
   const ids = Array.from({ length: 100 }, (_, i) => String(i));
   const stalled = Promise.withResolvers();
   let outstanding = 0, peak = 0;
+  let sweep = 0;
   const server = await codexServer(t, home, async (method, { threadId, includeTurns }) => {
-    if (method === "thread/loaded/list") return { data: ids };
+    if (method === "thread/loaded/list") return { data: ++sweep === 1 ? ids : ids.slice(0, -1) };
     assert.equal(method, "thread/read");
     assert.equal(includeTurns, false);
     peak = Math.max(peak, ++outstanding);
-    if (threadId === "0") await stalled.promise;
+    if (threadId === "0" || threadId === "1") await stalled.promise;
     else await delay(5);
     outstanding--;
     return { thread: { id: threadId, status: { type: "active", activeFlags: [] } } };
   });
   send("willAppear", "many", { codex: true });
-  assert.match(await image("many", />99</), />1 OFFLINE</);
+  assert.match(await image("many", />98</), />1 OFFLINE</);
+  await image("many", />97</);
   assert.ok(peak <= 8, `peak concurrent reads: ${peak}`);
   assert.equal(server.connections(), 1);
   stalled.resolve();
   await new Promise(resolve => setImmediate(resolve));
   const [socket] = server.clients;
-  socket.send(JSON.stringify({ method: "thread/closed", params: { threadId: "1" } }));
-  assert.match(await image("many", />98</), />1 OFFLINE</);
+  socket.send(JSON.stringify({ method: "thread/closed", params: { threadId: "3" } }));
+  assert.match(await image("many", />96</), />1 OFFLINE</);
+});
+
+test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 16 }, (_, i) => String(i));
+  let sweep = 0;
+  const server = await codexServer(t, home, async (method, { threadId }) => {
+    if (method === "thread/loaded/list") {
+      sweep++;
+      return { data: ids };
+    }
+    await delay(1_650);
+    const status = threadId === "0" ? { type: "active", activeFlags: ["waitingOnUserInput"] }
+      : sweep > 1 && threadId === "15" ? { type: "idle" } : { type: "active", activeFlags: [] };
+    return { thread: { id: threadId, status } };
+  });
+  send("willAppear", "slow", { codex: true });
+  await image("slow", /15 RUN/);
+  send("keyDown", "slow");
+  await image("slow", /stroke-dasharray/);
+  send("keyUp", "slow");
+  assert.match(await image("slow", /14 RUN/), /stroke-dasharray/);
+  assert.equal(server.connections(), 1);
 });
 
 test("both Codex Usage keys share one quota-only request without reading any threads", async t => {

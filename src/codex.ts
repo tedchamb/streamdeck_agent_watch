@@ -35,6 +35,8 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   });
   const threads = new Map<string, Thread>();
   const pending = new Map<number, Pending>();
+  // The protocol has no read cancellation. Reserve a slot until the late reply or disconnect.
+  const stalled = new Map<number, string>();
   let sequence = 0;
   let closed = false;
   let timer = setTimeout(stop, 2_500);
@@ -55,11 +57,14 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     if (!signal.aborted) task.report(undefined);
   }
 
-  function request(method: string, params: object, receive: (result: unknown) => void) {
+  function request(method: string, params: object, receive: (result: unknown) => void, threadId?: string) {
     const id = ++sequence;
     const entry: Pending = { receive };
-    if (method === "thread/read") {
-      entry.timeout = setTimeout(() => resolve(id, undefined), 2_500);
+    if (threadId) {
+      entry.timeout = setTimeout(() => {
+        stalled.set(id, threadId);
+        resolve(id, undefined);
+      }, 2_500);
     }
     pending.set(id, entry);
     socket.send(JSON.stringify({ id, method, params }));
@@ -84,10 +89,10 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     changed = new Set();
     const loaded = new Set<string>();
     const cursors = new Set<string>();
-    function finish() {
-      clearTimeout(timer);
+    let lastReport = threads.size ? 0 : Date.now();
+    function publish() {
+      lastReport = Date.now();
       if (task.kind === "status") task.report([...threads.values()]);
-      timer = setTimeout(refresh, 2_000);
     }
     function page(result: unknown) {
       if (!isRecord(result) || !Array.isArray(result.data)) return stop();
@@ -107,10 +112,15 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       clearTimeout(timer);
       const queue = loaded.values();
       function pump() {
-        while (pending.size < maxThreadReads) {
+        if (stalled.size === maxThreadReads) return stop();
+        while (pending.size + stalled.size < maxThreadReads) {
           const { value: id, done } = queue.next();
           if (done) break;
           if (changed.has(id)) continue;
+          if (stalled.size && [...stalled.values()].includes(id)) {
+            update(id, undefined);
+            continue;
+          }
           // Metadata only: never resume a thread, subscribe to its turns or answer a request.
           request("thread/read", { threadId: id, includeTurns: false }, result => {
             const thread = isRecord(result) ? result.thread : undefined;
@@ -118,11 +128,20 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             // A timeout marks only this thread unavailable. Newer notifications still win.
             if (!changed.has(id)) update(id, match?.status);
             const current = threads.get(id);
-            if (current) current.project = task.kind === "status" && task.projects() ? projectName(match?.cwd) : undefined;
+            if (current && task.kind === "status") {
+              if (!task.projects()) current.project = undefined;
+              else if (match) current.project = projectName(match.cwd);
+            }
             pump();
-          });
+          }, id);
         }
-        if (!pending.size) finish();
+        if (!pending.size) {
+          publish();
+          timer = setTimeout(refresh, 2_000);
+        } else if (Date.now() - lastReport >= 1_000) {
+          // Keep the live notification stream fresh during a long sweep.
+          publish();
+        }
       }
       pump();
     }
@@ -174,6 +193,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       else update(params.threadId, params.status);
       task.report([...threads.values()]);
     } else if (typeof message.id === "number") {
+      if (stalled.delete(message.id)) return;
       resolve(message.id, message.result);
     }
   });
