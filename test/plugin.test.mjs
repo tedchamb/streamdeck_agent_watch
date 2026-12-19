@@ -96,7 +96,7 @@ cat "$HOME/${command}.json"
     send("keyUp", context);
     await focused;
   }
-  async function image(context, pattern) {
+  async function image(context, pattern, unexpected) {
     for (;;) {
       const message = await next();
       if (message.event !== "setImage" || message.context !== context) continue;
@@ -104,6 +104,7 @@ cat "$HOME/${command}.json"
       assert.equal(mime, "data:image/svg+xml;base64");
       const svg = Buffer.from(data, "base64").toString();
       assert.doesNotMatch(svg, /NaN|Infinity|private-test-marker/);
+      if (unexpected) assert.doesNotMatch(svg, unexpected);
       if (pattern.test(svg)) return svg;
     }
   }
@@ -262,11 +263,11 @@ async function codexServer(t, home, respond) {
   let connections = 0;
   server.on("connection", socket => {
     connections++;
-    socket.on("message", raw => {
+    socket.on("message", async raw => {
       const { method, id, params } = JSON.parse(raw);
       calls.push(method);
       if (method === "initialized") return;
-      const result = method === "initialize" ? { userAgent: "test" } : respond(method, params, socket);
+      const result = method === "initialize" ? { userAgent: "test" } : await respond(method, params, socket);
       socket.send(JSON.stringify({ id, result }));
     });
   });
@@ -327,6 +328,161 @@ test("Codex shares one passive connection, honors newer alerts and clears them o
   send("willDisappear", "codex");
   send("willDisappear", "both");
   await closed;
+});
+
+test("Codex bounds stalled reads without losing healthy threads or newer notifications", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 100 }, (_, i) => String(i));
+  const stalled = Promise.withResolvers();
+  let outstanding = 0, peak = 0;
+  let sweep = 0;
+  const server = await codexServer(t, home, async (method, { threadId, includeTurns }) => {
+    if (method === "thread/loaded/list") return { data: ++sweep === 1 ? ids : ids.slice(0, -1) };
+    assert.equal(method, "thread/read");
+    assert.equal(includeTurns, false);
+    peak = Math.max(peak, ++outstanding);
+    if (threadId === "0" || threadId === "1") await stalled.promise;
+    else await delay(5);
+    outstanding--;
+    return { thread: { id: threadId, status: { type: "active", activeFlags: [] } } };
+  });
+  send("willAppear", "many", { codex: true });
+  assert.match(await image("many", />1 OFFLINE</), />98</);
+  const [socket] = server.clients;
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "0", status } }));
+  assert.match(await image("many", /97 RUN/), />\?</);
+  assert.ok(peak <= 8, `peak concurrent reads: ${peak}`);
+  assert.equal(server.connections(), 1);
+  stalled.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  socket.send(JSON.stringify({ method: "thread/closed", params: { threadId: "3" } }));
+  assert.match(await image("many", /96 RUN/), />\?</);
+});
+
+test("Codex reaches healthy threads after a full window of stalled reads forces a reconnect", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 9 }, (_, i) => String(i));
+  const server = await codexServer(t, home, (method, { threadId }) => {
+    if (method === "thread/loaded/list") return { data: ids };
+    if (threadId !== "8") return new Promise(() => {});
+    return { thread: { id: threadId, status: { type: "active", activeFlags: ["waitingOnUserInput"] } } };
+  });
+  send("willAppear", "many", { codex: true });
+  await image("many", />OFFLINE</);
+  await image("many", />\?</);
+  assert.equal(server.connections(), 2);
+});
+
+test("Codex keeps unmatched projects checking until queued notification metadata arrives", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 9 }, (_, i) => String(i));
+  await codexServer(t, home, async (method, { threadId }, socket) => {
+    if (method === "thread/loaded/list") return { data: ids };
+    if (threadId === "0") {
+      const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+      socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "8", status } }));
+    }
+    if (threadId === "8") await delay(600);
+    return { thread: { id: threadId, status: { type: "active", activeFlags: [] },
+      cwd: threadId === "8" ? "/fictional/Tools" : "/fictional/Other" } };
+  });
+  send("willAppear", "project", { codex: true, projectFilter: "Tools" });
+  await image("project", />CHECKING</);
+  await image("project", />\?</, />IDLE</);
+});
+
+test("a new Codex notification waits for project metadata without flashing offline", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let loaded = false;
+  const server = await codexServer(t, home, method => method === "thread/loaded/list"
+    ? { data: loaded ? ["a"] : [] }
+    : { thread: { id: "a", status, cwd: "/fictional/Tools" } });
+  send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
+  await image("filtered", />IDLE</);
+  loaded = true;
+  const [socket] = server.clients;
+  socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "a", status } }));
+  await image("filtered", />CHECKING</, />OFFLINE</);
+  await image("filtered", />\?</, />OFFLINE|>IDLE</);
+});
+
+test("a stalled project lookup degrades filtered keys without hiding the live wait", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const stalled = Promise.withResolvers();
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let reads = 0;
+  await codexServer(t, home, async (method, params, socket) => {
+    if (method === "thread/loaded/list") return { data: ["a"] };
+    if (++reads === 1) {
+      socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "a", status } }));
+      await stalled.promise;
+    }
+    return { thread: { id: "a", status, cwd: "/fictional/Tools" } };
+  });
+  send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
+  send("willAppear", "all", { codex: true });
+  await image("all", />\?</);
+  await image("filtered", />OFFLINE</, />IDLE</);
+  send("didReceiveSettings", "filtered", {});
+  await image("filtered", />SET UP</);
+  send("didReceiveSettings", "filtered", { codex: true, projectFilter: "Tools" });
+  await image("filtered", />OFFLINE</, />IDLE</);
+  stalled.resolve();
+  await image("filtered", />\?</, />IDLE</);
+  assert.equal(reads, 2);
+});
+
+test("a working read between Codex questions clears the snooze even before progress publishes", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let sweep = 0;
+  await codexServer(t, home, async (method, { threadId }, socket) => {
+    if (method === "thread/loaded/list") {
+      sweep++;
+      return { data: ["a", "b"] };
+    }
+    if (threadId === "b") {
+      if (sweep === 2) await delay(500);
+      return { thread: { id: "b", status: { type: "idle" } } };
+    }
+    if (sweep === 2) {
+      setTimeout(() => socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId, status } })), 50);
+      return { thread: { id: threadId, status: { type: "active", activeFlags: [] } } };
+    }
+    return { thread: { id: threadId, status } };
+  });
+  send("willAppear", "key", { codex: true });
+  await image("key", />\?</);
+  send("keyDown", "key");
+  await image("key", /stroke-dasharray/);
+  send("keyUp", "key");
+  assert.match(await image("key", /stroke-opacity/), />0:00</);
+});
+
+test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 16 }, (_, i) => String(i));
+  let sweep = 0;
+  const server = await codexServer(t, home, async (method, { threadId }) => {
+    if (method === "thread/loaded/list") {
+      sweep++;
+      return { data: ids };
+    }
+    await delay(1_650);
+    const status = threadId === "0" ? { type: "active", activeFlags: ["waitingOnUserInput"] }
+      : sweep > 1 && threadId === "15" ? { type: "idle" } : { type: "active", activeFlags: [] };
+    return { thread: { id: threadId, status } };
+  });
+  send("willAppear", "slow", { codex: true });
+  assert.doesNotMatch(await image("slow", />\?</), /15 RUN/);
+  await image("slow", /15 RUN/);
+  send("keyDown", "slow");
+  await image("slow", /stroke-dasharray/);
+  send("keyUp", "slow");
+  assert.match(await image("slow", /14 RUN/), /stroke-dasharray/);
+  assert.equal(server.connections(), 1);
 });
 
 test("both Codex Usage keys share one quota-only request without reading any threads", async t => {

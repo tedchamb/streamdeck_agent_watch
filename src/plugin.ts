@@ -7,7 +7,7 @@ import streamDeck, {
   type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
-import { readCodexQuota, watchCodex } from "./codex.ts";
+import { readCodexQuota, watchCodex, type CodexSchedule } from "./codex.ts";
 import { watchCli } from "./copilot-cli.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
@@ -35,7 +35,7 @@ type Display<T extends ActionSettings> = {
   image?: string;
   controls?: AttentionControls;
 };
-type Poll = { next: number; pending?: AbortController };
+type Poll = { next: number; pending?: AbortController; codex?: CodexSchedule };
 const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
@@ -45,9 +45,10 @@ function wantsProjects(provider: Provider) {
     settings[provider] === true && (settings.showProject === true || !!settings.projectFilter)));
 }
 
-function publish(provider: Provider, data: unknown, failure?: string) {
+function publish(provider: Provider, data: unknown, failure?: string, checking = false) {
   const previous = readings[provider];
   const next = snapshot(provider, data, Date.now(), previous, wantsProjects(provider));
+  if (checking) next.checking = true;
   if (next.offline && !previous?.offline) {
     streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
   }
@@ -59,16 +60,16 @@ function read(provider: Provider, poll: Poll, start: number) {
   poll.pending = controller;
   poll.next = start + 2_000;
   if (provider === "codex" || provider === "cli") {
-    const report = (rows: unknown[] | undefined) => {
+    const report = (rows: unknown[] | undefined, checking = false) => {
       if (!rows) {
         delete poll.pending;
         poll.next = Date.now() + 2_000;
       }
-      publish(provider, rows, rows ? undefined : "local status connection unavailable");
+      publish(provider, rows, rows ? undefined : "local status connection unavailable", checking);
     };
     const projects = () => wantsProjects(provider);
     if (provider === "cli") watchCli(controller.signal, report, projects);
-    else watchCodex(streamDeck.info.plugin.version, controller.signal, report, projects);
+    else watchCodex(streamDeck.info.plugin.version, controller.signal, report, projects, poll.codex ??= { start: 0 });
     return;
   }
   const [command, ...args] = commands[provider];
