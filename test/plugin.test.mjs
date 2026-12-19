@@ -7,7 +7,7 @@ import {
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
@@ -274,10 +274,13 @@ test("standalone Copilot hooks forward only explicit waits and no user content o
   const { home, cwd, send, image } = await startPlugin(t, "needs-you");
   const hooks = JSON.parse(readFileSync(join(cwd, "bin", "agent-watch.json"), "utf8")).hooks;
   assert.ok(!hooks.permissionRequest && !hooks.preToolUse);
+  const plugins = join(home, "Library/Application Support/com.elgato.StreamDeck/Plugins");
+  mkdirSync(plugins, { recursive: true });
+  symlinkSync(cwd, join(plugins, "com.tedchamb.agent-watch.sdPlugin"));
   function hook(event, extra = {}) {
     const row = { sessionId: "private-test-marker", timestamp: Date.now(), prompt: "private-test-marker", ...extra };
-    const output = execFileSync(process.execPath, [join(cwd, "bin/copilot-hook.js"), event], {
-      cwd: home, env: { HOME: home }, input: JSON.stringify(row), encoding: "utf8",
+    const output = execFileSync("/bin/bash", ["-c", hooks[event][0].bash], {
+      cwd: home, env: { HOME: home, PATH: dirname(process.execPath) }, input: JSON.stringify(row), encoding: "utf8",
     });
     assert.equal(output, "");
   }
@@ -307,7 +310,7 @@ test("standalone Copilot hooks forward only explicit waits and no user content o
   assert.ok(!existsSync(join(home, "Library/Caches/com.tedchamb.agent-watch/cli.sock")));
   hook("userPromptSubmitted");
   send("didReceiveSettings", "terminal", { cli: true });
-  await image("terminal", />IDLE</);
+  await image("terminal", />IDLE</, /stroke-dasharray|>WORKING<|>\?</);
   hook("notification", { notification_type: "elicitation_dialog" });
   assert.match(await image("terminal", />\?</), /stroke-opacity/);
 });
