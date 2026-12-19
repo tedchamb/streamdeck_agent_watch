@@ -123,7 +123,8 @@ plugin checks the standard VS Code application location, `~/.local/bin`,
 `/opt/homebrew/bin` and `/usr/local/bin`. It retries automatically. If the
 VS Code or Claude status command keeps failing, retries start after two
 seconds and double up to one minute. A successful check restores normal
-polling. Hide and show the last key watching that source to retry immediately.
+polling. To retry immediately, hide all Agent Status and Agent Summary keys
+watching that source, then show one again. This also clears its snoozes.
 
 ### ChatGPT desktop and web
 

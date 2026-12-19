@@ -18,7 +18,9 @@ test("persistent command failures back off for ten minutes without slowing live 
     attempts++;
   }
   assert.ok(attempts <= 15);
-  for (const rows of [[], [session("active", 24), { error: "unavailable", sessions: [] }]]) {
+  const unavailable = { error: "unavailable", sessions: [] };
+  assert.equal(statusRetryDelay(snapshot("copilot", [unavailable], 600_000), retry), 60_000);
+  for (const rows of [[], [session("active", 24), unavailable], [{ host: {}, sessions: [] }, unavailable]]) {
     const recovered = statusRetryDelay(snapshot("copilot", rows, 600_000), retry);
     assert.equal(recovered, 0);
     assert.equal(statusRetryDelay(offline, recovered), 2_000);
