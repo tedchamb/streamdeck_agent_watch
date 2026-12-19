@@ -41,6 +41,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   let closed = false;
   let timer = setTimeout(stop, 2_500);
   let changed = new Set<string>();
+  let lastReport: number | undefined;
 
   function close() {
     closed = true;
@@ -83,17 +84,21 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     else threads.set(id, { id, status, project: threads.get(id)?.project });
   }
 
+  function publish() {
+    if (task.kind !== "status") return;
+    if (!task.projects()) {
+      for (const thread of threads.values()) thread.project = undefined;
+    }
+    lastReport = Date.now();
+    task.report([...threads.values()]);
+  }
+
   function refresh() {
     clearTimeout(timer);
     timer = setTimeout(stop, 2_500);
     changed = new Set();
     const loaded = new Set<string>();
     const cursors = new Set<string>();
-    let lastReport = threads.size ? 0 : Date.now();
-    function publish() {
-      lastReport = Date.now();
-      if (task.kind === "status") task.report([...threads.values()]);
-    }
     function page(result: unknown) {
       if (!isRecord(result) || !Array.isArray(result.data)) return stop();
       for (const id of result.data) {
@@ -116,11 +121,8 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
         while (pending.size + stalled.size < maxThreadReads) {
           const { value: id, done } = queue.next();
           if (done) break;
-          if (changed.has(id)) continue;
-          if (stalled.size && [...stalled.values()].includes(id)) {
-            update(id, undefined);
-            continue;
-          }
+          if (changed.has(id) && (!threads.has(id) || task.kind !== "status" || !task.projects())) continue;
+          if (stalled.size && [...stalled.values()].includes(id)) continue;
           // Metadata only: never resume a thread, subscribe to its turns or answer a request.
           request("thread/read", { threadId: id, includeTurns: false }, result => {
             const thread = isRecord(result) ? result.thread : undefined;
@@ -128,17 +130,14 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             // A timeout marks only this thread unavailable. Newer notifications still win.
             if (!changed.has(id)) update(id, match?.status);
             const current = threads.get(id);
-            if (current && task.kind === "status") {
-              if (!task.projects()) current.project = undefined;
-              else if (match) current.project = projectName(match.cwd);
-            }
+            if (current && match && task.kind === "status" && task.projects()) current.project = projectName(match.cwd);
             pump();
           }, id);
         }
         if (!pending.size) {
           publish();
           timer = setTimeout(refresh, 2_000);
-        } else if (Date.now() - lastReport >= 1_000) {
+        } else if (lastReport !== undefined && Date.now() - lastReport >= 2_100) {
           // Keep the live notification stream fresh during a long sweep.
           publish();
         }
@@ -191,7 +190,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       changed.add(params.threadId);
       if (message.method === "thread/closed") threads.delete(params.threadId);
       else update(params.threadId, params.status);
-      task.report([...threads.values()]);
+      publish();
     } else if (typeof message.id === "number") {
       if (stalled.delete(message.id)) return;
       resolve(message.id, message.result);
