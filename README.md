@@ -157,7 +157,10 @@ mkdir -p "$HOME/.copilot/hooks"
 cp -n "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedchamb.agent-watch.sdPlugin/bin/agent-watch.json" "$HOME/.copilot/hooks/agent-watch.json"
 ```
 
-If you set `COPILOT_HOME`, use its `hooks` directory instead. Start a new
+If you set `COPILOT_HOME`, use its `hooks` directory instead. The current
+hook file skips starting Node when the listener socket is absent. To update
+an older copy, compare it with the bundled file and replace only the Agent
+Watch entries, preserving any local changes. Start a new
 session and check `/env` for the hooks. Only `permission_prompt` and
 `elicitation_dialog` notifications trigger alerts. A prompt or completed
 tool means work is underway; stopping or ending the turn clears the wait.
@@ -166,8 +169,10 @@ The helper never makes permission decisions or writes model context.
 The helper forwards only status metadata and the final working-folder name
 through a private local socket. The name is retained only for project-aware keys.
 Only events received while a CLI key is visible are tracked; **IDLE** means
-no observed activity, not a guarantee the hooks are installed. A session is
-dropped when its process exits or after 15 minutes without another signal.
+no observed activity, not a guarantee the hooks are installed. A session
+leaves the display when its process exits or the session ends. An ended
+record stays in memory to ignore older events. All records expire after
+15 minutes without another signal or when the last CLI key is hidden.
 To stop the hooks, remove only the `agent-watch.json` you copied.
 
 ## Usage
