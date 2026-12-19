@@ -420,6 +420,33 @@ test("a stalled project lookup degrades filtered keys without hiding the live wa
   assert.equal(reads, 2);
 });
 
+test("a working read between Codex questions clears the snooze even before progress publishes", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let sweep = 0;
+  await codexServer(t, home, async (method, { threadId }, socket) => {
+    if (method === "thread/loaded/list") {
+      sweep++;
+      return { data: ["a", "b"] };
+    }
+    if (threadId === "b") {
+      if (sweep === 2) await delay(500);
+      return { thread: { id: "b", status: { type: "idle" } } };
+    }
+    if (sweep === 2) {
+      setTimeout(() => socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId, status } })), 50);
+      return { thread: { id: threadId, status: { type: "active", activeFlags: [] } } };
+    }
+    return { thread: { id: threadId, status } };
+  });
+  send("willAppear", "key", { codex: true });
+  await image("key", />\?</);
+  send("keyDown", "key");
+  await image("key", /stroke-dasharray/);
+  send("keyUp", "key");
+  assert.match(await image("key", /stroke-opacity/), />0:00</);
+});
+
 test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 16 }, (_, i) => String(i));

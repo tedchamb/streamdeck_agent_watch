@@ -3,11 +3,12 @@ import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import WebSocket from "ws";
-import { isRecord, projectName } from "./status.ts";
+import { codexState, isRecord, projectName } from "./status.ts";
 
 type Thread = {
   id: string; status: unknown; project: string | undefined;
   projectState: "pending" | "known" | "offline";
+  resetWait: boolean;
 };
 type Report = (threads: Thread[] | undefined, checking?: boolean) => void;
 type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
@@ -89,7 +90,9 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     if (isRecord(status) && status.type === "notLoaded") threads.delete(id);
     else {
       const prior = threads.get(id);
-      threads.set(id, { id, status, project: prior?.project, projectState: prior?.projectState ?? "pending" });
+      // A wait can end and resume between two coalesced reports.
+      const resetWait = !prior || prior.resetWait || codexState(prior.status) !== codexState(status);
+      threads.set(id, { id, status, project: prior?.project, projectState: prior?.projectState ?? "pending", resetWait });
     }
   }
 
@@ -109,6 +112,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       if (thread && !thread.project) thread.projectState = "offline";
     }
     task.report([...threads.values()], checking);
+    for (const thread of threads.values()) thread.resetWait = false;
   }
 
   function refresh() {

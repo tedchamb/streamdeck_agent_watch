@@ -105,7 +105,7 @@ function claudeState(row: Record<string, unknown>): Activity | undefined {
   return undefined;
 }
 
-function codexState(status: unknown): Activity | undefined {
+export function codexState(status: unknown): Activity | undefined {
   if (!isRecord(status)) return undefined;
   if (status.type === "idle") return "idle";
   if (status.type === "systemError") return "failed";
@@ -120,7 +120,7 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
   if (!Array.isArray(rows)) return { ...result, offline: true };
   const prior = previous && at - previous.at < staleAfterMs ? previous.sessions : undefined;
 
-  function add(id: unknown, state: Activity | undefined, project?: unknown) {
+  function add(id: unknown, state: Activity | undefined, project?: unknown, resetWait = false) {
     if (typeof id !== "string" || !id || !state) {
       result.offline = true;
       return;
@@ -132,7 +132,7 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
     const last = prior?.get(id);
     if (waiting(state)) {
       // A continuous wait shares its identity and snooze across polls and visible keys.
-      result.sessions.set(id, last?.state === "waiting" && last.reason === state
+      result.sessions.set(id, !resetWait && last?.state === "waiting" && last.reason === state
         ? last : { state: "waiting", provider, id, reason: state, since: at, snoozedUntil: 0 });
       return;
     }
@@ -171,9 +171,11 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
     } else if (!isRecord(row)) {
       result.offline = true;
     } else if (provider === "codex") {
-      if (projects && row.projectState === "offline") result.projectsOffline = true;
-      if (projects && row.projectState === "pending") result.projectsChecking = true;
-      if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status), row.project);
+      if (row.projectState === "offline") result.projectsOffline = true;
+      if (row.projectState === "pending") result.projectsChecking = true;
+      if (!isRecord(row.status) || row.status.type !== "notLoaded") {
+        add(row.id, codexState(row.status), row.project, row.resetWait === true);
+      }
     } else if (provider === "cli") {
       const state = row.state;
       if (state === "working" || state === "idle" || state === "question" || state === "approval" ||
