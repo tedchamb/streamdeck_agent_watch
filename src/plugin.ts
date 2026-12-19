@@ -35,6 +35,7 @@ type Display<T extends ActionSettings> = {
   action: KeyAction<T>;
   settings: T;
   image?: string;
+  renderedAt?: number;
   controls?: AttentionControls;
   usageFrame?: { data: UsageData; next: number };
 };
@@ -142,7 +143,8 @@ function tick() {
   }
   for (const display of visible) {
     display.controls ??= new AttentionControls(display.settings, readings);
-    if (display.image && now < display.controls.nextFrame) continue;
+    if (display.image && display.renderedAt !== undefined && now >= display.renderedAt && now < display.controls.nextFrame) continue;
+    display.renderedAt = now;
     draw(display, display.controls.render(now, display.action.manifestId === summary.manifestId));
   }
   if (polls.size) timer = setTimeout(tick, 250);
@@ -238,7 +240,9 @@ function tickUsage() {
       accounts.set(key, source);
     }
     if (now >= source.next) readUsage(key, options, source);
-    if (display.image && display.usageFrame?.data === source.data && now < display.usageFrame.next) continue;
+    if (display.image && display.renderedAt !== undefined && now >= display.renderedAt &&
+      display.usageFrame?.data === source.data && now < display.usageFrame.next) continue;
+    display.renderedAt = now;
     display.usageFrame = { data: source.data, next: nextUsageFrame(options, source.data, now) };
     draw(display, renderUsageKey(options, source.data, now));
   }

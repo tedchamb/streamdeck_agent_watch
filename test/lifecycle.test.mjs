@@ -95,6 +95,23 @@ test("quota completion dispatches immediately and static keys skip renders until
   assert.match(displays[0].images.at(-1), />SET UP</);
 });
 
+test("a clock rollback invalidates cached alerts and readings dated in the future", async t => {
+  const { key, commands, quotas, renders, tick } = deck(t);
+  key("needs-you", "wait", { claude: true });
+  const usage = key("usage", "quota", { provider: "copilot" });
+  commands[0].reply(null, JSON.stringify([{ sessionId: "a", status: "waiting" }]));
+  quotas[0].resolve({ quotaSnapshots: { premium_interactions: { remainingPercentage: 60 } } });
+  await Promise.resolve();
+  tick(250);
+  assert.match(usage.images.at(-1), />40%</);
+  const before = renders.status;
+  t.mock.timers.setTime(Date.now() - 600_000);
+  key("usage", "other", {});
+  key("summary", "other", {});
+  assert.match(usage.images.at(-1), />STALE</);
+  assert.equal(renders.status - before, 2);
+});
+
 test("the last Copilot Usage opt-out cancels the query and rejects late account data", async t => {
   const { key, quotas, tick } = deck(t);
   const settings = { provider: "copilot" };
