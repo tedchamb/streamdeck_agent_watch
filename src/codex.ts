@@ -5,7 +5,10 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { isRecord, projectName } from "./status.ts";
 
-type Thread = { id: string; status: unknown; project: string | undefined; projectUnavailable: boolean };
+type Thread = {
+  id: string; status: unknown; project: string | undefined;
+  projectState: "pending" | "known" | "offline";
+};
 type Report = (threads: Thread[] | undefined, checking?: boolean) => void;
 type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
 type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
@@ -86,7 +89,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     if (isRecord(status) && status.type === "notLoaded") threads.delete(id);
     else {
       const prior = threads.get(id);
-      threads.set(id, { id, status, project: prior?.project, projectUnavailable: prior?.projectUnavailable ?? true });
+      threads.set(id, { id, status, project: prior?.project, projectState: prior?.projectState ?? "pending" });
     }
   }
 
@@ -94,8 +97,16 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     if (task.kind !== "status") return;
     clearTimeout(progress);
     progress = undefined;
-    if (!task.projects()) {
-      for (const thread of threads.values()) thread.project = undefined;
+    const projects = task.projects();
+    if (!projects) {
+      for (const thread of threads.values()) {
+        thread.project = undefined;
+        thread.projectState = "pending";
+      }
+    }
+    for (const id of stalled.values()) {
+      const thread = threads.get(id);
+      if (thread && !thread.project) thread.projectState = "offline";
     }
     task.report([...threads.values()], checking);
   }
@@ -143,7 +154,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             const current = threads.get(id);
             if (current && task.kind === "status" && task.projects()) {
               if (match) current.project = projectName(match.cwd);
-              current.projectUnavailable = !match && !current.project;
+              current.projectState = match || current.project ? "known" : "offline";
             }
             pump();
           }, id);

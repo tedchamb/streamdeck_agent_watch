@@ -378,6 +378,22 @@ test("Codex keeps unmatched projects checking until queued notification metadata
   await image("project", />\?</, />IDLE</);
 });
 
+test("a new Codex notification waits for project metadata without flashing offline", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let loaded = false;
+  const server = await codexServer(t, home, method => method === "thread/loaded/list"
+    ? { data: loaded ? ["a"] : [] }
+    : { thread: { id: "a", status, cwd: "/fictional/Tools" } });
+  send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
+  await image("filtered", />IDLE</);
+  loaded = true;
+  const [socket] = server.clients;
+  socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "a", status } }));
+  await image("filtered", />CHECKING</, />OFFLINE</);
+  await image("filtered", />\?</, />OFFLINE|>IDLE</);
+});
+
 test("a stalled project lookup degrades filtered keys without hiding the live wait", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const stalled = Promise.withResolvers();
@@ -394,6 +410,10 @@ test("a stalled project lookup degrades filtered keys without hiding the live wa
   send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
   send("willAppear", "all", { codex: true });
   await image("all", />\?</);
+  await image("filtered", />OFFLINE</, />IDLE</);
+  send("didReceiveSettings", "filtered", {});
+  await image("filtered", />SET UP</);
+  send("didReceiveSettings", "filtered", { codex: true, projectFilter: "Tools" });
   await image("filtered", />OFFLINE</, />IDLE</);
   stalled.resolve();
   await image("filtered", />\?</, />IDLE</);

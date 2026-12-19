@@ -114,7 +114,8 @@ out, other threads remain visible. **1 OFFLINE** counts the affected source,
 not the number of missing threads. The plugin retries after a late reply
 or reconnects if all eight read slots stall. If a project lookup stalls,
 filtered keys can show **OFFLINE** while unfiltered keys still show alerts.
-Hide all Codex status keys and show them again to reconnect manually.
+To reconnect manually, hide every Agent Status and Agent Summary key watching
+Codex, then show them again. This clears Codex snoozes.
 
 If a key says **OFFLINE**, check that the corresponding command works and
 that the app is running. In addition to the Stream Deck app's `PATH`, the
