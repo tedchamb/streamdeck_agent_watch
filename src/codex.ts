@@ -43,6 +43,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   const pending = new Map<number, Pending>();
   // The protocol has no read cancellation. Reserve a slot until the late reply or disconnect.
   const stalled = new Map<number, string>();
+  const waitingProjects = new Set<string>();
   let sequence = 0;
   let closed = false;
   let timer = setTimeout(stop, 2_500);
@@ -141,22 +142,30 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       }
       clearTimeout(timer);
       const ids = [...loaded];
+      const requested = new Set<string>();
       const start = task.kind === "status" ? task.schedule.start : 0;
       let index = 0;
       function pump() {
         if (stalled.size === maxThreadReads) {
           // Resume at the first unattempted position instead of starving the same tail on every reconnect.
-          if (task.kind === "status") task.schedule.start = (start + index) % ids.length;
+          if (task.kind === "status" && ids.length) task.schedule.start = (start + index) % ids.length;
           return stop();
         }
-        while (index < ids.length && pending.size + stalled.size < maxThreadReads) {
-          const id = ids[(start + index++) % ids.length]!;
+        while ((waitingProjects.size || index < ids.length) && pending.size + stalled.size < maxThreadReads) {
+          const urgent = waitingProjects.values().next().value;
+          const id = urgent ?? ids[(start + index++) % ids.length]!;
+          if (urgent) {
+            waitingProjects.delete(id);
+            if (!threads.has(id) || task.kind !== "status" || !task.projects()) continue;
+          }
+          if (requested.has(id)) continue;
           if (changed.has(id) && (!threads.has(id) || task.kind !== "status" || !task.projects())) continue;
           if (stalled.size && [...stalled.values()].includes(id)) {
             if (!threads.has(id)) update(id, undefined);
             continue;
           }
           // Metadata only: never resume a thread, subscribe to its turns or answer a request.
+          requested.add(id);
           request("thread/read", { threadId: id, includeTurns: false }, result => {
             const thread = isRecord(result) ? result.thread : undefined;
             const match = isRecord(thread) && thread.id === id ? thread : undefined;
@@ -229,6 +238,14 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       changed.add(params.threadId);
       if (message.method === "thread/closed") threads.delete(params.threadId);
       else update(params.threadId, params.status);
+      const current = threads.get(params.threadId);
+      const state = codexState(current?.status);
+      if ((state === "question" || state === "approval") && current?.projectState === "pending" && task.projects()) {
+        waitingProjects.add(params.threadId);
+        resumeReads?.();
+      } else {
+        waitingProjects.delete(params.threadId);
+      }
       publish();
     } else if (typeof message.id === "number") {
       if (stalled.delete(message.id)) return resumeReads?.();
