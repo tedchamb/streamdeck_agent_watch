@@ -14,10 +14,10 @@ test("generated tool hooks skip Node entirely without a listener", t => {
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const { hooks } = JSON.parse(readFileSync(join(bin, "agent-watch.json"), "utf8"));
   writeFileSync(join(home, "node"), "#!/bin/sh\nexit 42\n", { mode: 0o755 });
-  for (let i = 0; i < 100; i++) {
-    const event = i % 2 ? "postToolUse" : "postToolUseFailure";
+  const input = JSON.stringify({ toolResult: "x".repeat(256 * 1024) });
+  for (const event of ["postToolUse", "postToolUseFailure"]) {
     assert.equal(execFileSync("/bin/bash", ["-c", hooks[event][0].bash], {
-      env: { HOME: home, PATH: home }, cwd: home, input: "{}", encoding: "utf8",
+      env: { HOME: home, PATH: home }, cwd: home, input, encoding: "utf8",
     }), "");
   }
 });

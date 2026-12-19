@@ -158,10 +158,11 @@ cp -n "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/com.tedch
 ```
 
 If you set `COPILOT_HOME`, use its `hooks` directory instead. The current
-hook file skips starting Node when the listener socket is absent. To update
-an older copy, compare it with the bundled file and replace only the Agent
-Watch entries, preserving any local changes. Start a new
-session and check `/env` for the hooks. Only `permission_prompt` and
+hook file skips starting Node when the listener socket is absent. `cp -n`
+skips existing files. To update an older copy, compare it with the bundled
+file and replace only the Agent Watch entries, preserving local changes.
+Start a new session and check `/env` for the hooks. Submit a prompt with
+the key visible to verify it shows **WORKING**. Only `permission_prompt` and
 `elicitation_dialog` notifications trigger alerts. A prompt or completed
 tool means work is underway; stopping or ending the turn clears the wait.
 The helper never makes permission decisions or writes model context.
@@ -173,7 +174,8 @@ no observed activity, not a guarantee the hooks are installed. A session
 leaves the display when its process exits or the session ends. An ended
 record stays in memory to ignore older events. All records expire after
 15 minutes without another signal or when the last CLI key is hidden.
-To stop the hooks, remove only the `agent-watch.json` you copied.
+To stop the hooks, remove only the Agent Watch entries, or delete the
+copied `agent-watch.json` if it contains no other hooks.
 
 ## Usage
 

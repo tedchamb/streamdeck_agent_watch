@@ -28,7 +28,7 @@ for (const event of ["sessionStart", "userPromptSubmitted", "notification", "pos
   "postToolUseFailure", "agentStop", "errorOccurred", "sessionEnd"]) {
   hooks[event] = [{
     type: "command",
-    bash: `[ -S "$HOME/Library/Caches/com.tedchamb.agent-watch/cli.sock" ] || exit 0; ` +
+    bash: `[ -S "$HOME/Library/Caches/com.tedchamb.agent-watch/cli.sock" ] || exec /bin/cat > /dev/null; ` +
       `exec node "$HOME/Library/Application Support/com.elgato.StreamDeck/Plugins/${plugin}/bin/copilot-hook.js" ${event}`,
     timeoutSec: 2,
     ...(event === "notification" && { matcher: "permission_prompt|elicitation_dialog" }),
