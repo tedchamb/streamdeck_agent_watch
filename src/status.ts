@@ -47,9 +47,16 @@ export type Cursor = { oldest: Wait; request: Wait };
 type Session = Wait | { state: Exclude<Activity, Reason>; since: number };
 export type Snapshot = {
   at: number; offline: boolean; checking?: boolean; projectsOffline?: boolean; projectsChecking?: boolean;
+  responsiveHost?: boolean;
   sessions: Map<string, Session>; projects: Map<string, string>;
 };
 export type Readings = Partial<Record<Provider, Snapshot>>;
+
+export function statusRetryDelay(reading: Snapshot, previous = 0) {
+  // A partially available host can still have live alerts that need frequent updates.
+  if (!reading.offline || reading.sessions.size || reading.responsiveHost) return 0;
+  return Math.min(60_000, Math.max(2_000, previous * 2));
+}
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -164,7 +171,10 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
       // Auto-discovery returns one envelope per host; single-host output is a flat list.
       if (isRecord(row) && ("host" in row || "sessions" in row)) {
         if (row.error != null || !Array.isArray(row.sessions)) result.offline = true;
-        else row.sessions.forEach(copilot);
+        else {
+          result.responsiveHost = true;
+          row.sessions.forEach(copilot);
+        }
       } else {
         copilot(row);
       }

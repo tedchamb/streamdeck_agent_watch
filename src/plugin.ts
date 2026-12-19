@@ -11,7 +11,9 @@ import { readCodexQuota, watchCodex, type CodexSchedule } from "./codex.ts";
 import { watchCli } from "./copilot-cli.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
-import { focusApp, providers, snapshot, staleAfterMs, type Provider, type Readings, type Settings } from "./status.ts";
+import {
+  focusApp, providers, snapshot, staleAfterMs, statusRetryDelay, type Provider, type Readings, type Settings,
+} from "./status.ts";
 import {
   parseCodexUsage, parseCopilotUsage, parseUsage, usageDefaults, usageError, usageFile,
   type UsageData, type UsageOptions, type UsageSettings, type UsageSnapshot,
@@ -35,7 +37,7 @@ type Display<T extends ActionSettings> = {
   image?: string;
   controls?: AttentionControls;
 };
-type Poll = { next: number; pending?: AbortController; codex?: CodexSchedule };
+type Poll = { next: number; pending?: AbortController; codex?: CodexSchedule; retryDelay?: number };
 const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
@@ -53,6 +55,7 @@ function publish(provider: Provider, data: unknown, failure?: string, checking =
     streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
   }
   readings[provider] = next;
+  return next;
 }
 
 function read(provider: Provider, poll: Poll, start: number) {
@@ -94,7 +97,9 @@ function read(provider: Provider, poll: Poll, start: number) {
         failure = "invalid status JSON";
       }
     }
-    publish(provider, data, failure);
+    const reading = publish(provider, data, failure);
+    poll.retryDelay = statusRetryDelay(reading, poll.retryDelay);
+    if (poll.retryDelay) poll.next = now + poll.retryDelay;
   });
 }
 
