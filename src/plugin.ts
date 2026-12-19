@@ -7,7 +7,7 @@ import streamDeck, {
   type WillAppearEvent, type WillDisappearEvent,
 } from "@elgato/streamdeck";
 import { AttentionControls } from "./controls.ts";
-import { readCodexQuota, watchCodex } from "./codex.ts";
+import { readCodexQuota, watchCodex, type CodexSchedule } from "./codex.ts";
 import { watchCli } from "./copilot-cli.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
 import { renderUsageKey } from "./key.ts";
@@ -35,7 +35,7 @@ type Display<T extends ActionSettings> = {
   image?: string;
   controls?: AttentionControls;
 };
-type Poll = { next: number; pending?: AbortController };
+type Poll = { next: number; pending?: AbortController; codex?: CodexSchedule };
 const polls = new Map<Provider, Poll>();
 const readings: Readings = {};
 let timer: NodeJS.Timeout | undefined;
@@ -69,7 +69,7 @@ function read(provider: Provider, poll: Poll, start: number) {
     };
     const projects = () => wantsProjects(provider);
     if (provider === "cli") watchCli(controller.signal, report, projects);
-    else watchCodex(streamDeck.info.plugin.version, controller.signal, report, projects);
+    else watchCodex(streamDeck.info.plugin.version, controller.signal, report, projects, poll.codex ??= { start: 0 });
     return;
   }
   const [command, ...args] = commands[provider];

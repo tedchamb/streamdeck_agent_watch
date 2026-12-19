@@ -360,6 +360,20 @@ test("Codex bounds stalled reads without losing healthy threads or newer notific
   assert.match(await image("many", /96 RUN/), />\?</);
 });
 
+test("Codex reaches healthy threads after a full window of stalled reads forces a reconnect", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 9 }, (_, i) => String(i));
+  const server = await codexServer(t, home, (method, { threadId }) => {
+    if (method === "thread/loaded/list") return { data: ids };
+    if (threadId !== "8") return new Promise(() => {});
+    return { thread: { id: threadId, status: { type: "active", activeFlags: ["waitingOnUserInput"] } } };
+  });
+  send("willAppear", "many", { codex: true });
+  await image("many", />OFFLINE</);
+  await image("many", />\?</);
+  assert.equal(server.connections(), 2);
+});
+
 test("Codex keeps unmatched projects checking until queued notification metadata arrives", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 9 }, (_, i) => String(i));

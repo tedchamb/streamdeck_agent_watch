@@ -12,11 +12,13 @@ type Thread = {
 };
 type Report = (threads: Thread[] | undefined, checking?: boolean) => void;
 type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
-type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
+export type CodexSchedule = { start: number };
+type Task = { kind: "status"; report: Report; projects: () => boolean; schedule: CodexSchedule }
+  | { kind: "usage"; report: (result: unknown) => void };
 const maxThreadReads = 8;
 
-export function watchCodex(version: string, signal: AbortSignal, report: Report, projects: () => boolean) {
-  openCodex(version, signal, { kind: "status", report, projects });
+export function watchCodex(version: string, signal: AbortSignal, report: Report, projects: () => boolean, schedule: CodexSchedule) {
+  openCodex(version, signal, { kind: "status", report, projects, schedule });
 }
 
 export function readCodexQuota(version: string, signal: AbortSignal, report: (result: unknown) => void) {
@@ -138,12 +140,17 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
         if (!loaded.has(id) && !changed.has(id)) threads.delete(id);
       }
       clearTimeout(timer);
-      const queue = loaded.values();
+      const ids = [...loaded];
+      const start = task.kind === "status" ? task.schedule.start : 0;
+      let index = 0;
       function pump() {
-        if (stalled.size === maxThreadReads) return stop();
-        while (pending.size + stalled.size < maxThreadReads) {
-          const { value: id, done } = queue.next();
-          if (done) break;
+        if (stalled.size === maxThreadReads) {
+          // Resume at the first unattempted position instead of starving the same tail on every reconnect.
+          if (task.kind === "status") task.schedule.start = (start + index) % ids.length;
+          return stop();
+        }
+        while (index < ids.length && pending.size + stalled.size < maxThreadReads) {
+          const id = ids[(start + index++) % ids.length]!;
           if (changed.has(id) && (!threads.has(id) || task.kind !== "status" || !task.projects())) continue;
           if (stalled.size && [...stalled.values()].includes(id)) {
             if (!threads.has(id)) update(id, undefined);
