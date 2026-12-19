@@ -91,6 +91,7 @@ cat "$HOME/${command}.json"
       };
       assert.ok(Object.hasOwn(allowed, options.file), "unexpected child process");
       assert.deepEqual(options.args.slice(1), allowed[options.file]);
+      require("node:fs").appendFileSync(process.env.HOME + "/launches", options.file + "\\n");
       return spawn.call(this, options);
     };
     const execFile = cp.execFile;
@@ -208,11 +209,15 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   await image("all", />2</);
   send("willDisappear", "all");
   send("willDisappear", "second");
-  const before = [calls("code"), calls("claude")];
-  await advance(2_300);
+  // Acknowledge both removals on the WebSocket before advancing the separate IPC clock.
   send("willAppear", "off");
   await image("off", />SET UP</);
-  assert.deepEqual([calls("code"), calls("claude")], before);
+  const launches = join(home, "launches");
+  const before = readFileSync(launches, "utf8");
+  await advance(2_300);
+  send("willAppear", "other");
+  await image("other", />SET UP</);
+  assert.equal(readFileSync(launches, "utf8"), before);
   assert.ok(!existsSync(join(home, "copilot.calls")));
 });
 
