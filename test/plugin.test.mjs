@@ -96,7 +96,7 @@ cat "$HOME/${command}.json"
     send("keyUp", context);
     await focused;
   }
-  async function image(context, pattern) {
+  async function image(context, pattern, unexpected) {
     for (;;) {
       const message = await next();
       if (message.event !== "setImage" || message.context !== context) continue;
@@ -104,6 +104,7 @@ cat "$HOME/${command}.json"
       assert.equal(mime, "data:image/svg+xml;base64");
       const svg = Buffer.from(data, "base64").toString();
       assert.doesNotMatch(svg, /NaN|Infinity|private-test-marker/);
+      if (unexpected) assert.doesNotMatch(svg, unexpected);
       if (pattern.test(svg)) return svg;
     }
   }
@@ -346,7 +347,7 @@ test("Codex bounds stalled reads without losing healthy threads or newer notific
     return { thread: { id: threadId, status: { type: "active", activeFlags: [] } } };
   });
   send("willAppear", "many", { codex: true });
-  assert.match(await image("many", />98</), />1 OFFLINE</);
+  assert.match(await image("many", />1 OFFLINE</), />98</);
   const [socket] = server.clients;
   const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
   socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "0", status } }));
@@ -359,19 +360,22 @@ test("Codex bounds stalled reads without losing healthy threads or newer notific
   assert.match(await image("many", /96 RUN/), />\?</);
 });
 
-test("Codex still looks up the project for a queued thread with a newer notification", async t => {
+test("Codex keeps unmatched projects checking until queued notification metadata arrives", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 9 }, (_, i) => String(i));
-  await codexServer(t, home, (method, { threadId }, socket) => {
+  await codexServer(t, home, async (method, { threadId }, socket) => {
     if (method === "thread/loaded/list") return { data: ids };
     if (threadId === "0") {
       const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
       socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "8", status } }));
     }
-    return { thread: { id: threadId, status: { type: "idle" }, cwd: "/fictional/Tools" } };
+    if (threadId === "8") await delay(600);
+    return { thread: { id: threadId, status: { type: "active", activeFlags: [] },
+      cwd: threadId === "8" ? "/fictional/Tools" : "/fictional/Other" } };
   });
   send("willAppear", "project", { codex: true, projectFilter: "Tools" });
-  await image("project", />\?</);
+  await image("project", />CHECKING</);
+  await image("project", />\?</, />IDLE</);
 });
 
 test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {

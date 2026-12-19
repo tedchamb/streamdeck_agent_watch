@@ -6,7 +6,7 @@ import WebSocket from "ws";
 import { isRecord, projectName } from "./status.ts";
 
 type Thread = { id: string; status: unknown; project: string | undefined };
-type Report = (threads: Thread[] | undefined) => void;
+type Report = (threads: Thread[] | undefined, checking?: boolean) => void;
 type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
 type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
 const maxThreadReads = 8;
@@ -41,12 +41,14 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   let closed = false;
   let timer = setTimeout(stop, 2_500);
   let changed = new Set<string>();
-  let lastReport: number | undefined;
+  let initial = true;
+  let progress: NodeJS.Timeout | undefined;
   let resumeReads: (() => void) | undefined;
 
   function close() {
     closed = true;
     clearTimeout(timer);
+    clearTimeout(progress);
     for (const request of pending.values()) clearTimeout(request.timeout);
     pending.clear();
     signal.removeEventListener("abort", stop);
@@ -87,11 +89,12 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
 
   function publish() {
     if (task.kind !== "status") return;
+    clearTimeout(progress);
+    progress = undefined;
     if (!task.projects()) {
       for (const thread of threads.values()) thread.project = undefined;
     }
-    lastReport = Date.now();
-    task.report([...threads.values()]);
+    task.report([...threads.values()], initial);
   }
 
   function refresh() {
@@ -135,18 +138,18 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             if (!changed.has(id)) update(id, match?.status);
             const current = threads.get(id);
             if (current && match && task.kind === "status" && task.projects()) current.project = projectName(match.cwd);
-            // Show confirmed activity promptly, but don't infer IDLE from an incomplete first scan.
-            if (lastReport === undefined && isRecord(current?.status) && current.status.type === "active") publish();
+            if (!match && !changed.has(id)) publish();
             pump();
           }, id);
         }
         if (!pending.size) {
           resumeReads = undefined;
+          initial = false;
           publish();
           timer = setTimeout(refresh, 2_000);
-        } else if (lastReport !== undefined && Date.now() - lastReport >= 2_100) {
-          // Keep the live notification stream fresh during a long sweep.
-          publish();
+        } else {
+          // Coalesce replies during slow sweeps. Fast sweeps publish just once, on completion.
+          progress ??= setTimeout(publish, 250);
         }
       }
       resumeReads = pump;
