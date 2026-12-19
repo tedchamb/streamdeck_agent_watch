@@ -52,12 +52,17 @@ test("the bundled inspector saves only chosen project preferences and allows opt
   socket.onopen();
   assert.equal(ids.showProject.checked, false);
   assert.equal(ids.aliasRow.hidden, true);
-  const change = (id, value) => {
+  const change = (id, value, valid = true) => {
+    const before = messages.length;
     const target = ids[id];
     if (typeof value === "boolean") target.checked = value;
     else target.value = value;
     ids.attention.onchange({ target });
-    return messages.at(-1).payload;
+    assert.equal(messages.length, before + Number(valid));
+    if (!valid) return;
+    const { payload, ...envelope } = messages.at(-1);
+    assert.deepEqual(envelope, { event: "setSettings", action, context: "key" });
+    return payload;
   };
   const defaults = change("claude", true);
   assert.deepEqual(Object.keys(defaults).filter(key => /project/i.test(key)), []);
@@ -74,9 +79,7 @@ test("the bundled inspector saves only chosen project preferences and allows opt
   assert.deepEqual(change("projectFilter", "Other"), { ...defaults, projectFilter: "Other", showProject: true });
   change("projectAlias", "Example");
   assert.deepEqual(change("showProject", false), { ...defaults, projectFilter: "Other" });
-  const before = messages.length;
-  change("projectFilter", "/fictional/incomplete");
-  assert.equal(messages.length, before);
+  change("projectFilter", "/fictional/incomplete", false);
   assert.match(ids.error.textContent, /not a path/);
   assert.deepEqual(change("claude", false), { ...defaults, claude: false, projectFilter: "Other" });
 });
@@ -114,6 +117,17 @@ test("all design mockup scenarios, gestures and simulated replies work without e
       }
     }
   }
+  ids.presets.children.find(button => button.textContent === "Two waiting").onclick();
+  const [all] = ids.deck.children;
+  all.onclick({ detail: 1 });
+  assert.equal(ids.project.textContent, "Claude / Web");
+  all.onclick({ detail: 1 });
+  assert.equal(ids.project.textContent, "Codex / API");
+  all.onpointerdown({ button: 0, pointerId: 1 });
+  t.mock.timers.tick(700);
+  all.onpointerup();
+  assert.equal(ids.project.textContent, "Codex / API");
+  assert.match(ids.reason.textContent, /Snoozed/);
   ids.presets.children.find(button => button.textContent === "Question").onclick();
   ids.snooze.onclick();
   assert.match(ids.reason.textContent, /Snoozed/);
