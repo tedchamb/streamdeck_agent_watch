@@ -297,7 +297,19 @@ test("standalone Copilot hooks forward only explicit waits and no user content o
   hook("sessionEnd");
   hook("notification", { notification_type: "permission_prompt", timestamp: Date.now() - 60_000 });
   await image("terminal", />IDLE</);
-  send("willDisappear", "terminal");
+  hook("notification", { notification_type: "elicitation_dialog" });
+  await image("terminal", />\?</);
+  send("keyDown", "terminal");
+  await image("terminal", /stroke-dasharray/);
+  send("keyUp", "terminal");
+  send("didReceiveSettings", "terminal", {});
+  await image("terminal", />SET UP</);
+  assert.ok(!existsSync(join(home, "Library/Caches/com.tedchamb.agent-watch/cli.sock")));
+  hook("userPromptSubmitted");
+  send("didReceiveSettings", "terminal", { cli: true });
+  await image("terminal", />IDLE</);
+  hook("notification", { notification_type: "elicitation_dialog" });
+  assert.match(await image("terminal", />\?</), /stroke-opacity/);
 });
 
 async function codexServer(t, home, respond) {
@@ -598,6 +610,7 @@ test("packaged status-line helper and independent Usage keys share only the sele
   await image("short", />OFFLINE</);
   send("willDisappear", "short");
   send("willDisappear", "long");
+  assert.match(report({ five_hour: { used_percentage: 23 } }), /5h 23%/);
   assert.ok(!existsSync(join(home, "code.calls")) && !existsSync(join(home, "claude.calls")));
   assert.ok(!existsSync(join(home, "copilot.calls")));
 });
