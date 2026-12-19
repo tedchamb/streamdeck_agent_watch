@@ -389,6 +389,7 @@ test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => 
     return { thread: { id: threadId, status } };
   });
   send("willAppear", "slow", { codex: true });
+  assert.doesNotMatch(await image("slow", />\?</), /15 RUN/);
   await image("slow", /15 RUN/);
   send("keyDown", "slow");
   await image("slow", /stroke-dasharray/);

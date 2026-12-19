@@ -42,6 +42,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   let timer = setTimeout(stop, 2_500);
   let changed = new Set<string>();
   let lastReport: number | undefined;
+  let resumeReads: (() => void) | undefined;
 
   function close() {
     closed = true;
@@ -122,7 +123,10 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
           const { value: id, done } = queue.next();
           if (done) break;
           if (changed.has(id) && (!threads.has(id) || task.kind !== "status" || !task.projects())) continue;
-          if (stalled.size && [...stalled.values()].includes(id)) continue;
+          if (stalled.size && [...stalled.values()].includes(id)) {
+            if (!threads.has(id)) update(id, undefined);
+            continue;
+          }
           // Metadata only: never resume a thread, subscribe to its turns or answer a request.
           request("thread/read", { threadId: id, includeTurns: false }, result => {
             const thread = isRecord(result) ? result.thread : undefined;
@@ -131,10 +135,13 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             if (!changed.has(id)) update(id, match?.status);
             const current = threads.get(id);
             if (current && match && task.kind === "status" && task.projects()) current.project = projectName(match.cwd);
+            // Show confirmed activity promptly, but don't infer IDLE from an incomplete first scan.
+            if (lastReport === undefined && isRecord(current?.status) && current.status.type === "active") publish();
             pump();
           }, id);
         }
         if (!pending.size) {
+          resumeReads = undefined;
           publish();
           timer = setTimeout(refresh, 2_000);
         } else if (lastReport !== undefined && Date.now() - lastReport >= 2_100) {
@@ -142,6 +149,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
           publish();
         }
       }
+      resumeReads = pump;
       pump();
     }
     request("thread/loaded/list", {}, page);
@@ -192,7 +200,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       else update(params.threadId, params.status);
       publish();
     } else if (typeof message.id === "number") {
-      if (stalled.delete(message.id)) return;
+      if (stalled.delete(message.id)) return resumeReads?.();
       resolve(message.id, message.result);
     }
   });
