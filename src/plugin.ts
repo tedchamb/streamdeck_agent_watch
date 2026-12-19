@@ -10,7 +10,7 @@ import { AttentionControls } from "./controls.ts";
 import { readCodexQuota, watchCodex, type CodexSchedule } from "./codex.ts";
 import { watchCli } from "./copilot-cli.ts";
 import { readCopilotQuota } from "./copilot-usage.ts";
-import { renderUsageKey } from "./key.ts";
+import { nextUsageFrame, renderUsageKey } from "./key.ts";
 import {
   focusApp, providers, snapshot, staleAfterMs, statusRetryDelay, type Provider, type Readings, type Settings,
 } from "./status.ts";
@@ -36,6 +36,7 @@ type Display<T extends ActionSettings> = {
   settings: T;
   image?: string;
   controls?: AttentionControls;
+  usageFrame?: { data: UsageData; next: number };
 };
 type Poll = { next: number; pending?: AbortController; codex?: CodexSchedule; retryDelay?: number };
 const polls = new Map<Provider, Poll>();
@@ -47,6 +48,14 @@ function wantsProjects(provider: Provider) {
     settings[provider] === true && (settings.showProject === true || !!settings.projectFilter)));
 }
 
+function invalidateStatus(provider?: Provider) {
+  for (const action of [attention, summary]) {
+    for (const { settings, controls } of action.visible.values()) {
+      if (controls && (!provider || settings[provider])) controls.nextFrame = 0;
+    }
+  }
+}
+
 function publish(provider: Provider, data: unknown, failure?: string, checking = false) {
   const previous = readings[provider];
   const next = snapshot(provider, data, Date.now(), previous, wantsProjects(provider));
@@ -55,6 +64,7 @@ function publish(provider: Provider, data: unknown, failure?: string, checking =
     streamDeck.logger.warn(`${provider}: ${failure ?? "host unavailable or invalid session data"}`);
   }
   readings[provider] = next;
+  invalidateStatus(provider);
   return next;
 }
 
@@ -132,6 +142,7 @@ function tick() {
   }
   for (const display of visible) {
     display.controls ??= new AttentionControls(display.settings, readings);
+    if (display.image && now < display.controls.nextFrame) continue;
     draw(display, display.controls.render(now, display.action.manifestId === summary.manifestId));
   }
   if (polls.size) timer = setTimeout(tick, 250);
@@ -161,7 +172,7 @@ function readUsage(key: string, options: UsageOptions, source: UsageSource) {
       source.data = "OFFLINE";
       source.next = now + source.delay;
       source.delay = Math.min(accountQuery ? 15 * 60_000 : 60_000, source.delay * 2);
-      return;
+      return tickUsage();
     }
     source.data = data;
     source.delay = accountQuery ? quotaInterval : claudeInterval;
@@ -172,6 +183,7 @@ function readUsage(key: string, options: UsageOptions, source: UsageSource) {
         if (reset !== undefined && reset * 1_000 > now) source.next = Math.min(source.next, reset * 1_000);
       }
     }
+    tickUsage();
   }
 
   if (accountQuery) {
@@ -211,7 +223,9 @@ function tickUsage() {
     const options = { ...usageDefaults, ...display.settings };
     const error = usageError(options);
     if (error || options.provider === "off") {
+      if (display.image && display.usageFrame) continue;
       if (error && !display.image) streamDeck.logger.warn(error);
+      display.usageFrame = { data: "CHECKING", next: Infinity };
       draw(display, renderUsageKey(usageDefaults, "CHECKING", now));
       continue;
     }
@@ -224,6 +238,8 @@ function tickUsage() {
       accounts.set(key, source);
     }
     if (now >= source.next) readUsage(key, options, source);
+    if (display.image && display.usageFrame?.data === source.data && now < display.usageFrame.next) continue;
+    display.usageFrame = { data: source.data, next: nextUsageFrame(options, source.data, now) };
     draw(display, renderUsageKey(options, source.data, now));
   }
   for (const [key, source] of accounts) {
@@ -259,6 +275,7 @@ class WatchAction<T extends ActionSettings> extends SingletonAction<T> {
     if (display) {
       display.controls?.cancel();
       delete display.controls;
+      delete display.usageFrame;
       display.settings = payload.settings;
       this.refresh();
     }
@@ -285,7 +302,10 @@ class AgentAction extends WatchAction<Settings> {
       execFile("/usr/bin/open", ["-b", target.id], { timeout: 5_000 }, error => {
         if (error) alert();
       });
-    }, tick);
+    }, () => {
+      invalidateStatus();
+      tick();
+    });
   }
 
   override onKeyUp({ action }: KeyUpEvent<Settings>) {

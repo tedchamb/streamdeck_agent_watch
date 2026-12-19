@@ -3,18 +3,25 @@ import path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { build } from "esbuild";
+import * as keys from "../src/key.ts";
 
 // Run the real action scheduler with a controllable clock and no external providers.
 const bundle = await build({
   entryPoints: ["src/plugin.ts"], bundle: true, platform: "node", format: "cjs", write: false,
-  external: ["@elgato/streamdeck", "./codex.ts", "./copilot-cli.ts", "./copilot-usage.ts"],
+  external: ["@elgato/streamdeck", "./codex.ts", "./copilot-cli.ts", "./copilot-usage.ts", "./key.ts"],
 });
 
 function deck(t) {
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now: 1_800_000_000_000 });
   const handlers = new Map();
   const quotas = [], files = [], commands = [];
+  const renders = { status: 0, usage: 0 };
   const modules = {
+    "./key.ts": {
+      ...keys,
+      renderAttention(...args) { renders.status++; return keys.renderAttention(...args); },
+      renderUsageKey(...args) { renders.usage++; return keys.renderUsageKey(...args); },
+    },
     "@elgato/streamdeck": {
       SingletonAction: class {},
       actions: { registerAction(handler) { handlers.set(handler.manifestId, handler); } },
@@ -57,8 +64,36 @@ function deck(t) {
       configure: settings => handler.onDidReceiveSettings({ action, payload: { settings } }),
     };
   }
-  return { key, quotas, files, commands, tick: ms => t.mock.timers.tick(ms) };
+  return { key, quotas, files, commands, renders, tick: ms => t.mock.timers.tick(ms) };
 }
+
+test("static status keys render once per appearance or update and go offline at expiry", t => {
+  const { key, commands, renders, tick } = deck(t);
+  const displays = Array.from({ length: 32 }, (_, i) => key("summary", String(i), { claude: true }));
+  assert.equal(renders.status, 32);
+  commands[0].reply(null, JSON.stringify([{ sessionId: "active", status: "busy" }]));
+  for (let i = 0; i < 19; i++) tick(250);
+  assert.equal(renders.status, 64);
+  assert.match(displays[0].images.at(-1), />1 WORKING</);
+  tick(250);
+  assert.match(displays[0].images.at(-1), />OFFLINE</);
+});
+
+test("quota completion dispatches immediately and static keys skip renders until the countdown changes", async t => {
+  const { key, quotas, renders, tick } = deck(t);
+  const displays = Array.from({ length: 32 }, (_, i) => key("usage", String(i), { provider: "copilot" }));
+  assert.equal(renders.usage, 32);
+  const resetDate = new Date(Date.now() + 65_000).toISOString();
+  quotas[0].resolve({ quotaSnapshots: { premium_interactions: { remainingPercentage: 10, resetDate } } });
+  await Promise.resolve();
+  assert.match(displays[0].images.at(-1), />IN 2m</);
+  for (let i = 0; i < 4; i++) tick(1_000);
+  assert.equal(renders.usage, 64);
+  tick(1_000);
+  assert.match(displays[0].images.at(-1), />IN 1m</);
+  displays[0].configure({ provider: "off" });
+  assert.match(displays[0].images.at(-1), />SET UP</);
+});
 
 test("the last Copilot Usage opt-out cancels the query and rejects late account data", async t => {
   const { key, quotas, tick } = deck(t);

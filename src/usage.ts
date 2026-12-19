@@ -133,11 +133,13 @@ export function parseCodexUsage(input: unknown, observedAt: number): UsageSnapsh
   return parseUsage({ rate_limits: limits }, observedAt);
 }
 
+export const usageLifetime = 15 * 60_000;
+
 export function usageReading(data: UsageData, window: Window | CopilotLimit, now: number) {
   if (typeof data === "string") return data;
   const limit = data.rate_limits[window];
   if (!limit) return "N/A";
-  if (now < data.observedAt || now - data.observedAt >= 15 * 60_000 ||
+  if (now < data.observedAt || now - data.observedAt >= usageLifetime ||
     (limit.resets_at !== undefined && now >= limit.resets_at * 1_000)) return "STALE";
   return limit;
 }

@@ -206,6 +206,7 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
   let workingProject: string | undefined;
   let working = 0, offline = 0;
   let checking = false, failed = false, finished = false;
+  let nextChange = Infinity;
   for (const provider of selected) {
     const source = readings[provider];
     if (!source) {
@@ -216,6 +217,7 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
       offline++;
       continue;
     }
+    nextChange = Math.min(nextChange, source.at + staleAfterMs);
     if (source.offline || (filter && source.projectsOffline)) offline++;
     if (source.checking || (filter && source.projectsChecking)) checking = true;
     for (const [id, session] of source.sessions) {
@@ -224,13 +226,19 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
         now - readings.copilot.at < staleAfterMs && readings.copilot.sessions.has(id)) continue;
       const project = source.projects.get(id);
       if (filter && project?.toLowerCase() !== filter) continue;
-      if (session.state === "waiting") waits.push(session);
+      if (session.state === "waiting") {
+        waits.push(session);
+        if (session.snoozedUntil > now) nextChange = Math.min(nextChange, session.snoozedUntil);
+      }
       else if (session.state === "working") {
         if (!working) workingProject = project;
         else if (workingProject !== project) workingProject = undefined;
         working++;
       } else if (session.state === "failed") failed = true;
-      else if (session.state === "done" && now - session.since < 5_000) finished = true;
+      else if (session.state === "done" && now - session.since < 5_000) {
+        finished = true;
+        nextChange = Math.min(nextChange, session.since + 5_000);
+      }
     }
   }
   const active = waits.filter(wait => wait.snoozedUntil <= now);
@@ -245,5 +253,5 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
   const next = oldest && request && { oldest, request };
   const position = index >= 0 && choices.length > 1 ? `${index + 1}/${choices.length}` : undefined;
   const project = first ? readings[first.provider]?.projects.get(first.id) : workingProject;
-  return { first, current, next, position, project, pending: waits.length, working, offline, checking, failed, finished };
+  return { first, current, next, position, project, pending: waits.length, working, offline, checking, failed, finished, nextChange };
 }
