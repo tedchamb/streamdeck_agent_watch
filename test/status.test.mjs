@@ -9,6 +9,24 @@ const both = { copilot: true, claude: true };
 const session = (resource, status) => ({ provider: "copilot", resource, status });
 const question = { sessionId: "a", status: "waiting", waitingFor: "input needed" };
 
+test("retained session data excludes raw rows, prompts, titles and parent directories", () => {
+  const privateFields = { title: "fictional title", prompt: "fictional prompt", transcript: "fictional transcript" };
+  const cases = [
+    ["claude", { ...question, cwd: "/private/Tools" }, "question"],
+    ["copilot", { ...session("a", 24), project: { uri: "file:///private/Tools" } }, "input"],
+    ["codex", { id: "a", project: "Tools", status: { type: "active", activeFlags: ["waitingOnApproval"] } }, "approval"],
+    ["cli", { id: "a", project: "Tools", state: "question" }, "question"],
+  ];
+  for (const [provider, row, reason] of cases) {
+    const rows = [{ ...row, ...privateFields }];
+    const wait = { state: "waiting", provider, id: "a", reason, since: 100, snoozedUntil: 0 };
+    assert.deepEqual(snapshot(provider, rows, 100), {
+      at: 100, offline: false, sessions: new Map([["a", wait]]), projects: new Map(),
+    });
+    assert.deepEqual(snapshot(provider, rows, 100, undefined, true).projects, new Map([["a", "Tools"]]));
+  }
+});
+
 test("persistent command failures back off for ten minutes without slowing live or recovered hosts", () => {
   const offline = snapshot("copilot", undefined, 0);
   let retry = 0, attempts = 0;

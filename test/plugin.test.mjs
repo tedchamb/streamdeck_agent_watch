@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { on, once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
@@ -12,7 +14,19 @@ import { WebSocketServer } from "ws";
 
 async function startPlugin(t, actionName) {
   const home = mkdtempSync(join(tmpdir(), "agent-watch-test-"));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  let stop;
+  t.after(async () => {
+    try {
+      await stop?.();
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+  const config = [".claude/settings.json", ".copilot/hooks/existing.json", ".codex/config.toml"];
+  for (const file of config) {
+    mkdirSync(join(home, file, ".."), { recursive: true });
+    writeFileSync(join(home, file), `# original ${file}`);
+  }
   const id = "com.tedchamb.agent-watch";
   execFileSync("/usr/bin/unzip", ["-q", `dist/${id}.streamDeckPlugin`, "-d", home]);
   const cwd = join(home, `${id}.sdPlugin`);
@@ -42,10 +56,10 @@ cat "$HOME/${command}.json"
   `, { mode: 0o755 });
   const calls = command => readFileSync(join(home, `${command}.calls`), "utf8").trim().split("\n");
   const update = rows => writeFileSync(join(home, "claude.json"), JSON.stringify(rows));
-  const busy = [{ sessionId: "a", status: "busy", name: "private-test-marker" }];
+  const busy = [{ sessionId: "a", status: "busy", name: "private-test-marker-name", prompt: "private-test-marker-prompt" }];
   update(busy);
   writeFileSync(join(home, "code.json"), JSON.stringify([
-    { host: {}, sessions: [{ provider: "copilot", resource: "b", status: 40, title: "private-test-marker" }] },
+    { host: {}, sessions: [{ provider: "copilot", resource: "b", status: 40, title: "private-test-marker-title" }] },
   ]));
 
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -60,6 +74,18 @@ cat "$HOME/${command}.json"
   const mockFocus = join(home, "mock-focus.cjs");
   writeFileSync(mockFocus, `
     const cp = require("node:child_process");
+    const assert = require("node:assert/strict");
+    const spawn = cp.ChildProcess.prototype.spawn;
+    cp.ChildProcess.prototype.spawn = function(options) {
+      const allowed = {
+        code: ["agent", "ps", "--json", "--log", "off"],
+        claude: ["agents", "--json"],
+        copilot: ["--headless", "--stdio", "--no-auto-update", "--log-level", "none"],
+      };
+      assert.ok(Object.hasOwn(allowed, options.file), "unexpected child process");
+      assert.deepEqual(options.args.slice(1), allowed[options.file]);
+      return spawn.call(this, options);
+    };
     const execFile = cp.execFile;
     cp.execFile = (file, args, options, done) => {
       if (file !== "/usr/bin/open") return execFile(file, args, options, done);
@@ -70,14 +96,32 @@ cat "$HOME/${command}.json"
   const plugin = spawn(process.execPath, [
     "--require", mockFocus, manifest.CodePath, "-port", String(server.address().port), "-pluginUUID", "test",
     "-registerEvent", "registerPlugin", "-info", JSON.stringify(info),
-  ], { cwd, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "inherit", "inherit", "ipc"] });
+  ], { cwd, env: { HOME: home, PATH: `${bin}:/usr/bin:/bin` }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const closed = once(plugin, "close");
+  let diagnostics = "";
+  for (const stream of [plugin.stdout, plugin.stderr]) {
+    stream.setEncoding("utf8").on("data", chunk => { diagnostics += chunk; });
+  }
   const opened = [];
   plugin.on("message", target => opened.push(target));
-  t.after(() => {
+  stop = async () => {
     if (plugin.exitCode === null) plugin.kill();
     for (const client of server.clients) client.terminate();
     server.close();
-  });
+    const [code] = await closed;
+    assert.doesNotMatch(diagnostics, /private-test-marker/);
+    assert.ok(code === null || code === 0, diagnostics);
+    for (const file of config) assert.equal(readFileSync(join(home, file), "utf8"), `# original ${file}`);
+    const fixtures = new Set(["bin/copilot", "code.json", "claude.json", "quota.json"]);
+    for (const entry of readdirSync(home, { recursive: true, withFileTypes: true })) {
+      if (!entry.isFile()) continue;
+      const file = join(entry.parentPath, entry.name);
+      const name = file.slice(home.length + 1);
+      if (fixtures.has(name)) continue;
+      if (/^\.(claude|copilot|codex)\//.test(name)) assert.ok(config.includes(name), name);
+      assert.equal(readFileSync(file).includes("private-test-marker"), false, name);
+    }
+  };
   const [socket] = await connected;
   const messages = on(socket, "message", { signal });
   async function next() {
@@ -265,6 +309,7 @@ async function codexServer(t, home, respond) {
     connections++;
     socket.on("message", async raw => {
       const { method, id, params } = JSON.parse(raw);
+      assert.ok(["initialize", "initialized", "thread/loaded/list", "thread/read", "account/rateLimits/read"].includes(method));
       calls.push(method);
       if (method === "initialized") return;
       const result = method === "initialize" ? { userAgent: "test" } : await respond(method, params, socket);
@@ -568,7 +613,7 @@ test("Copilot keys share one account RPC, refresh at reset, and never use Claude
     premium_interactions: { remainingPercentage: 20, resetDate: new Date(Date.now() + 6_000).toISOString() },
     chat: { remainingPercentage: 37 },
     completions: { usedRequests: 3, entitlementRequests: 4 },
-  }, account: "private-test-marker" });
+  }, account: "private-test-marker-account" });
   send("didReceiveSettings", "plan", settings);
   assert.match(await image("plan", />80%</), />COPILOT PREM</);
   report({ quotaSnapshots: { premium_interactions: { remainingPercentage: 100 } } });
