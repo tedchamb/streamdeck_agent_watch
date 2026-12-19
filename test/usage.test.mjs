@@ -40,7 +40,11 @@ test("Copilot prefers the reported percentage left, keeps account limits separat
     chat: { remainingPercentage: 100 },
     completions: { usedRequests: 50, entitlementRequests: 50 },
     other: { remainingPercentage: 99 },
-  } }, now);
+  }, account: "fictional account" }, now);
+  assert.deepEqual(data, { observedAt: now, rate_limits: {
+    premium_interactions: { used_percentage: 85, resets_at: now / 1000 + 3600 },
+    chat: { used_percentage: 0 }, completions: { used_percentage: 100 },
+  } });
   const copilot = { ...usageDefaults, provider: "copilot" };
   const premium = renderUsageKey(copilot, data, now);
   assert.match(premium, />COPILOT PREM</);
