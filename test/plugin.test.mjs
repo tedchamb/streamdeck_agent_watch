@@ -434,6 +434,27 @@ test("Codex reaches healthy threads after a full window of stalled reads forces 
   assert.equal(server.connections(), 2);
 });
 
+test("a newly notified Codex wait outside the current scan gets the next available project lookup", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const ids = Array.from({ length: 100 }, (_, i) => String(i));
+  const reads = [];
+  const slow = Promise.withResolvers();
+  await codexServer(t, home, async (method, { threadId, includeTurns }, socket) => {
+    if (method === "thread/loaded/list") return { data: ids };
+    assert.equal(includeTurns, false);
+    reads.push(threadId);
+    if (threadId === "7") {
+      const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+      socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "new", status } }));
+    } else if (threadId !== "new") await slow.promise;
+    return { thread: { id: threadId, status: { type: "idle" }, cwd: "/fictional/Tools" } };
+  });
+  send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
+  await image("filtered", />\?</, />IDLE</);
+  assert.deepEqual(reads.slice(0, 9), [...ids.slice(0, 8), "new"]);
+  slow.resolve();
+});
+
 test("Codex keeps unmatched projects checking until queued notification metadata arrives", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 9 }, (_, i) => String(i));
