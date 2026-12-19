@@ -8,7 +8,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import test from "node:test";
+import { describe, it } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { WebSocketServer } from "ws";
 
@@ -19,7 +19,7 @@ async function startPlugin(t, actionName) {
     try {
       await stop?.();
     } finally {
-      rmSync(home, { recursive: true, force: true });
+      rmSync(home, { recursive: true, force: true, maxRetries: 3 });
     }
   });
   const config = [".claude/settings.json", ".copilot/hooks/existing.json", ".codex/config.toml"];
@@ -73,6 +73,13 @@ cat "$HOME/${command}.json"
   const connected = once(server, "connection", { signal });
   const mockFocus = join(home, "mock-focus.cjs");
   writeFileSync(mockFocus, `
+    const now = Date.now;
+    let offset = 0;
+    Date.now = () => now() + offset;
+    process.on("message", ms => {
+      offset += ms;
+      process.send("advanced");
+    });
     const cp = require("node:child_process");
     const assert = require("node:assert/strict");
     const spawn = cp.ChildProcess.prototype.spawn;
@@ -84,6 +91,7 @@ cat "$HOME/${command}.json"
       };
       assert.ok(Object.hasOwn(allowed, options.file), "unexpected child process");
       assert.deepEqual(options.args.slice(1), allowed[options.file]);
+      require("node:fs").appendFileSync(process.env.HOME + "/launches", options.file + "\\n");
       return spawn.call(this, options);
     };
     const execFile = cp.execFile;
@@ -103,7 +111,13 @@ cat "$HOME/${command}.json"
     stream.setEncoding("utf8").on("data", chunk => { diagnostics += chunk; });
   }
   const opened = [];
-  plugin.on("message", target => opened.push(target));
+  plugin.on("message", target => { if (target !== "advanced") opened.push(target); });
+  async function advance(ms) {
+    const acknowledged = once(plugin, "message", { signal });
+    plugin.send(ms);
+    const [reply] = await acknowledged;
+    assert.equal(reply, "advanced");
+  }
   stop = async () => {
     if (plugin.exitCode === null) plugin.kill();
     for (const client of server.clients) client.terminate();
@@ -154,11 +168,16 @@ cat "$HOME/${command}.json"
   }
 
   assert.equal((await next()).event, "registerPlugin");
-  return { home, cwd, calls, update, busy, send, image, opened, tapToFocus };
+  return { home, cwd, calls, update, busy, send, image, opened, tapToFocus, advance };
+}
+
+const scenarios = [];
+function test(name, run) {
+  scenarios.push({ name, run });
 }
 
 test("installed bundle polls only visible opted-in sources, shares reads, alerts, and recovers", async t => {
-  const { home, calls, update, busy, send, image } = await startPlugin(t, "needs-you");
+  const { home, calls, update, busy, send, image, advance } = await startPlugin(t, "needs-you");
   send("willAppear", "all");
   await image("all", />SET UP</);
   assert.ok(!existsSync(join(home, "code.calls")) && !existsSync(join(home, "claude.calls")));
@@ -172,10 +191,9 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   assert.deepEqual(calls("code"), ["agent ps --json --log off"]);
   assert.deepEqual(calls("claude"), ["agents --json"]);
 
-  const start = performance.now();
   update([{ sessionId: "a", status: "waiting", waitingFor: "input needed" }]);
+  await advance(2_000);
   const waiting = await image("all", />\?</);
-  assert.ok(performance.now() - start < 3_500, "new input must be visible within a few seconds");
   assert.match(waiting, />CLAUDE</);
   assert.match(waiting, /1 RUN/);
   assert.match(waiting, /stroke-opacity/);
@@ -183,15 +201,23 @@ test("installed bundle polls only visible opted-in sources, shares reads, alerts
   assert.equal(calls("claude").length, 2);
 
   writeFileSync(join(home, "claude.json"), "private-test-marker invalid JSON");
+  await advance(2_000);
   const disconnected = await image("all", />1 OFFLINE</);
   assert.doesNotMatch(disconnected, /stroke-opacity/);
   update(busy);
+  await advance(2_000);
   await image("all", />2</);
   send("willDisappear", "all");
   send("willDisappear", "second");
-  const before = [calls("code"), calls("claude")];
-  await delay(2_300);
-  assert.deepEqual([calls("code"), calls("claude")], before);
+  // Acknowledge both removals on the WebSocket before advancing the separate IPC clock.
+  send("willAppear", "off");
+  await image("off", />SET UP</);
+  const launches = join(home, "launches");
+  const before = readFileSync(launches, "utf8");
+  await advance(2_300);
+  send("willAppear", "other");
+  await image("other", />SET UP</);
+  assert.equal(readFileSync(launches, "utf8"), before);
   assert.ok(!existsSync(join(home, "copilot.calls")));
 });
 
@@ -543,26 +569,41 @@ test("a working read between Codex questions clears the snooze even before progr
 });
 
 test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {
-  const { home, send, image } = await startPlugin(t, "needs-you");
+  const { home, send, image, advance } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 16 }, (_, i) => String(i));
   let sweep = 0;
+  const firstAlert = Promise.withResolvers();
+  const secondProgress = Promise.withResolvers();
+  let batch = [];
   const server = await codexServer(t, home, async (method, { threadId }) => {
     if (method === "thread/loaded/list") {
       sweep++;
       return { data: ids };
     }
-    await delay(1_650);
+    const ready = Promise.withResolvers();
+    batch.push(ready);
+    if (batch.length === 8) {
+      if (sweep === 1 && threadId === "15") await firstAlert.promise;
+      if (sweep === 2 && threadId === "15") await secondProgress.promise;
+      await advance(1_650);
+      for (const pending of batch) pending.resolve();
+      batch = [];
+    }
+    await ready.promise;
     const status = threadId === "0" ? { type: "active", activeFlags: ["waitingOnUserInput"] }
-      : sweep > 1 && threadId === "15" ? { type: "idle" } : { type: "active", activeFlags: [] };
+      : sweep > 1 && (threadId === "7" || threadId === "15") ? { type: "idle" } : { type: "active", activeFlags: [] };
     return { thread: { id: threadId, status } };
   });
   send("willAppear", "slow", { codex: true });
   assert.doesNotMatch(await image("slow", />\?</), /15 RUN/);
+  firstAlert.resolve();
   await image("slow", /15 RUN/);
   send("keyDown", "slow");
   await image("slow", /stroke-dasharray/);
   send("keyUp", "slow");
   assert.match(await image("slow", /14 RUN/), /stroke-dasharray/);
+  secondProgress.resolve();
+  assert.match(await image("slow", /13 RUN/), /stroke-dasharray/);
   assert.equal(server.connections(), 1);
 });
 
@@ -588,7 +629,7 @@ test("both Codex Usage keys share one quota-only request without reading any thr
 });
 
 test("packaged status-line helper and independent Usage keys share only the selected account's limits", async t => {
-  const { home, cwd, send, image } = await startPlugin(t, "usage");
+  const { home, cwd, send, image, advance } = await startPlugin(t, "usage");
   const helper = join(cwd, "bin", "claude-usage.js");
   const env = { HOME: home };
   function report(limits) {
@@ -628,6 +669,7 @@ test("packaged status-line helper and independent Usage keys share only the sele
   assert.match(weekly, />CLAUDE 7D</);
   assert.match(weekly, />LEFT</);
   assert.doesNotMatch(weekly, /stroke-opacity/);
+  await advance(5_000);
   await image("short", />100%</);
   await image("long", />N\/A</);
   send("didReceiveSettings", "short", { ...settings, account: "other" });
@@ -640,14 +682,14 @@ test("packaged status-line helper and independent Usage keys share only the sele
 });
 
 test("Copilot keys share one account RPC, refresh at reset, and never use Claude's cache", async t => {
-  const { home, cwd, send, image, calls } = await startPlugin(t, "usage");
+  const { home, cwd, send, image, calls, advance } = await startPlugin(t, "usage");
   const report = data => writeFileSync(join(home, "quota.json"), JSON.stringify(data));
   const settings = { provider: "copilot" };
   send("willAppear", "plan");
   await image("plan", />SET UP</);
   assert.ok(!existsSync(join(home, "copilot.calls")));
   report({ quotaSnapshots: {
-    premium_interactions: { remainingPercentage: 20, resetDate: new Date(Date.now() + 6_000).toISOString() },
+    premium_interactions: { remainingPercentage: 20, resetDate: new Date(Date.now() + 60_000).toISOString() },
     chat: { remainingPercentage: 37 },
     completions: { usedRequests: 3, entitlementRequests: 4 },
   }, account: "private-test-marker-account" });
@@ -665,6 +707,7 @@ test("Copilot keys share one account RPC, refresh at reset, and never use Claude
   });
   send("willAppear", "claude", { provider: "claude", account: "copilot" });
   assert.match(await image("claude", />19%</), />CLAUDE 5H</);
+  await advance(60_000);
   await image("plan", />0%</);
   await image("chat", />N\/A</);
   await image("code", />N\/A</);
@@ -678,4 +721,8 @@ test("Copilot keys share one account RPC, refresh at reset, and never use Claude
   assert.doesNotMatch(await image("chat", />OFFLINE</), /%/);
   assert.equal(calls("copilot").length, 3);
   assert.ok(!existsSync(join(home, "code.calls")) && !existsSync(join(home, "claude.calls")));
+});
+
+describe("packaged plugin", { concurrency: 10 }, () => {
+  for (const { name, run } of scenarios) it(name, run);
 });
