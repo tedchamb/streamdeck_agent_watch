@@ -45,7 +45,10 @@ export type Wait = {
 };
 export type Cursor = { oldest: Wait; request: Wait };
 type Session = Wait | { state: Exclude<Activity, Reason>; since: number };
-export type Snapshot = { at: number; offline: boolean; checking?: boolean; sessions: Map<string, Session>; projects: Map<string, string> };
+export type Snapshot = {
+  at: number; offline: boolean; checking?: boolean; projectsOffline?: boolean;
+  sessions: Map<string, Session>; projects: Map<string, string>;
+};
 export type Readings = Partial<Record<Provider, Snapshot>>;
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
@@ -168,6 +171,7 @@ export function snapshot(provider: Provider, rows: unknown, at: number, previous
     } else if (!isRecord(row)) {
       result.offline = true;
     } else if (provider === "codex") {
+      if (projects && row.projectUnavailable === true) result.projectsOffline = true;
       if (!isRecord(row.status) || row.status.type !== "notLoaded") add(row.id, codexState(row.status), row.project);
     } else if (provider === "cli") {
       const state = row.state;
@@ -199,7 +203,7 @@ export function summarize(selected: Provider[], readings: Readings, now: number,
       offline++;
       continue;
     }
-    if (source.offline) offline++;
+    if (source.offline || (filter && source.projectsOffline)) offline++;
     if (source.checking) checking = true;
     for (const [id, session] of source.sessions) {
       // The live host is authoritative when hooks report the same Copilot SDK session.

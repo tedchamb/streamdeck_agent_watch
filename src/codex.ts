@@ -5,7 +5,7 @@ import { join } from "node:path";
 import WebSocket from "ws";
 import { isRecord, projectName } from "./status.ts";
 
-type Thread = { id: string; status: unknown; project: string | undefined };
+type Thread = { id: string; status: unknown; project: string | undefined; projectUnavailable: boolean };
 type Report = (threads: Thread[] | undefined, checking?: boolean) => void;
 type Pending = { receive: (result: unknown) => void; timeout?: NodeJS.Timeout };
 type Task = { kind: "status"; report: Report; projects: () => boolean } | { kind: "usage"; report: (result: unknown) => void };
@@ -41,7 +41,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
   let closed = false;
   let timer = setTimeout(stop, 2_500);
   let changed = new Set<string>();
-  let initial = true;
+  let checking = true;
   let progress: NodeJS.Timeout | undefined;
   let resumeReads: (() => void) | undefined;
 
@@ -84,7 +84,10 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
 
   function update(id: string, status: unknown) {
     if (isRecord(status) && status.type === "notLoaded") threads.delete(id);
-    else threads.set(id, { id, status, project: threads.get(id)?.project });
+    else {
+      const prior = threads.get(id);
+      threads.set(id, { id, status, project: prior?.project, projectUnavailable: prior?.projectUnavailable ?? true });
+    }
   }
 
   function publish() {
@@ -94,7 +97,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
     if (!task.projects()) {
       for (const thread of threads.values()) thread.project = undefined;
     }
-    task.report([...threads.values()], initial);
+    task.report([...threads.values()], checking);
   }
 
   function refresh() {
@@ -108,6 +111,7 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
       for (const id of result.data) {
         if (typeof id !== "string" || !id) return stop();
         loaded.add(id);
+        if (!threads.has(id)) checking = true;
       }
       const cursor = result.nextCursor;
       if (cursor != null) {
@@ -137,14 +141,16 @@ function observe(path: string, version: string, signal: AbortSignal, task: Task)
             // A timeout marks only this thread unavailable. Newer notifications still win.
             if (!changed.has(id)) update(id, match?.status);
             const current = threads.get(id);
-            if (current && match && task.kind === "status" && task.projects()) current.project = projectName(match.cwd);
-            if (!match && !changed.has(id)) publish();
+            if (current && task.kind === "status" && task.projects()) {
+              if (match) current.project = projectName(match.cwd);
+              current.projectUnavailable = !match && !current.project;
+            }
             pump();
           }, id);
         }
         if (!pending.size) {
           resumeReads = undefined;
-          initial = false;
+          checking = false;
           publish();
           timer = setTimeout(refresh, 2_000);
         } else {

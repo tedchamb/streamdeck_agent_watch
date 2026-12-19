@@ -378,6 +378,28 @@ test("Codex keeps unmatched projects checking until queued notification metadata
   await image("project", />\?</, />IDLE</);
 });
 
+test("a stalled project lookup degrades filtered keys without hiding the live wait", async t => {
+  const { home, send, image } = await startPlugin(t, "needs-you");
+  const stalled = Promise.withResolvers();
+  const status = { type: "active", activeFlags: ["waitingOnUserInput"] };
+  let reads = 0;
+  await codexServer(t, home, async (method, params, socket) => {
+    if (method === "thread/loaded/list") return { data: ["a"] };
+    if (++reads === 1) {
+      socket.send(JSON.stringify({ method: "thread/status/changed", params: { threadId: "a", status } }));
+      await stalled.promise;
+    }
+    return { thread: { id: "a", status, cwd: "/fictional/Tools" } };
+  });
+  send("willAppear", "filtered", { codex: true, projectFilter: "Tools" });
+  send("willAppear", "all", { codex: true });
+  await image("all", />\?</);
+  await image("filtered", />OFFLINE</, />IDLE</);
+  stalled.resolve();
+  await image("filtered", />\?</, />IDLE</);
+  assert.equal(reads, 2);
+});
+
 test("slow consecutive Codex sweeps keep a continuous wait snoozed", async t => {
   const { home, send, image } = await startPlugin(t, "needs-you");
   const ids = Array.from({ length: 16 }, (_, i) => String(i));
