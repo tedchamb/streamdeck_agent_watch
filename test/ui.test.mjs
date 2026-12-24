@@ -92,7 +92,7 @@ test("all design mockup scenarios, gestures and simulated replies work without e
   const external = [];
   const record = name => function () { external.push(name); };
   t.mock.timers.enable({ apis: ["Date", "setTimeout", "setInterval"], now: 1_800_000_000_000 });
-  const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+  const scripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\b[^>]*>/gi)];
   assert.equal(scripts.length, 1);
   runInNewContext(scripts[0][1], {
     ...browser, Date, setTimeout, clearTimeout, setInterval,
