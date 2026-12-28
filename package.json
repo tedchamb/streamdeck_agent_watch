@@ -13,7 +13,7 @@
     "package": "npm run build && streamdeck pack com.tedchamb.agent-watch.sdPlugin --no-update-check --output dist --force"
   },
   "dependencies": {
-    "@elgato/streamdeck": "^3.0.8",
+    "@elgato/streamdeck": "^3.0.9",
     "vscode-jsonrpc": "^10.0.0",
     "ws": "^8.23.4"
   },
